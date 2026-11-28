@@ -9,13 +9,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, criarFaixa, dominioPontuacao, modeloCAGE, normalizar, pontuarInstrumento, validarInstrumento } from '@/utils/instrumentosClinicos';
+import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, criarFaixa, dominioPontuacao, normalizar, pontuarInstrumento, validarInstrumento } from '@/utils/instrumentosClinicos';
+import { modelosDisponiveis, montarModeloInstrumento, type ModeloInstrumentoId } from '@/utils/modelosInstrumentosClinicos';
 import { atualizarRascunho, criarRascunho, publicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
 import type { FaixaInterpretacao, FonteCientifica, InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica, TipoFonte } from '@/types/instrumentosClinicos';
 
 type Props = {
   open: boolean; onOpenChange: (v: boolean) => void;
-  edicao: InstrumentoRegistro | null; protocolos: ReferenciaClinica[]; nhbs: ReferenciaClinica[];
+  edicao: InstrumentoRegistro | null; registros: InstrumentoRegistro[]; protocolos: ReferenciaClinica[]; nhbs: ReferenciaClinica[];
   uid: string; nome: string; onSaved: () => void;
 };
 const fonteTipos: Record<TipoFonte, string> = {
@@ -24,6 +25,7 @@ const fonteTipos: Record<TipoFonte, string> = {
 };
 function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
   return {
+    ...(reg.modeloOrigemId ? {modeloOrigemId:reg.modeloOrigemId} : {}),
     titulo: reg.titulo, sigla: reg.sigla, descricao: reg.descricao, instrucoes: reg.instrucoes,
     tipoMotor: reg.tipoMotor, protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
     perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
@@ -76,11 +78,12 @@ function PainelTeste({ instrumento, nhbs }: { instrumento: InstrumentoDefinicao;
     </section>
   );
 }
-export default function FormularioInstrumento({ open, onOpenChange, edicao, protocolos, nhbs, uid, nome, onSaved }: Props) {
+export default function FormularioInstrumento({ open, onOpenChange, edicao, registros, protocolos, nhbs, uid, nome, onSaved }: Props) {
   const [dados,setDados]=useState<InstrumentoDefinicao>(()=>edicao?copiarDefinicao(edicao):criarInstrumentoVazio());
   const [ocupado,setOcupado]=useState(false);
   const [buscaNHB,setBuscaNHB]=useState('');
   const { toast }=useToast();
+  const disponiveis = useMemo(() => modelosDisponiveis(registros), [registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -91,6 +94,9 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, prot
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
+    if (!edicao && dados.modeloOrigemId && !disponiveis.some(m => m.id === dados.modeloOrigemId)) {
+      toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
+    }
     const erros=validarInstrumento(dados,publicar);
     if (erros.length) {
       toast({title:'Revise o cadastro',description:erros[0],variant:'destructive'});return;
@@ -124,9 +130,30 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, prot
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-6 py-2">
-          {!edicao && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-100 p-3">
-            <div><p className="font-semibold text-sm text-emerald-900">Primeiro exemplo: CAGE</p><p className="text-xs text-muted-foreground">Preenche quatro questões, pontuações e faixas sem gravar no banco.</p></div>
-            <Button type="button" variant="outline" onClick={()=>setDados(modeloCAGE())}><BookOpen className="mr-2 h-4 w-4"/> Usar modelo CAGE</Button>
+          {!edicao && <div className="space-y-3 rounded-lg bg-emerald-50 border border-emerald-100 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-semibold text-sm text-emerald-900"><BookOpen className="h-4 w-4 inline mr-2"/> Modelos de instrumentos disponíveis</p>
+                <p className="text-xs text-muted-foreground">Escolha um modelo para preencher perguntas, pontos e interpretações. Nada será gravado até você salvar.</p>
+              </div>
+              <Badge variant="secondary">{disponiveis.length} de 8 disponíveis</Badge>
+            </div>
+            {disponiveis.length > 0 ? (
+              <Select value={dados.modeloOrigemId ?? ''} onValueChange={id=>setDados(montarModeloInstrumento(id as ModeloInstrumentoId, protocolos))}>
+                <SelectTrigger aria-label="Escolher modelo de instrumento"><SelectValue placeholder="Selecionar um modelo para revisar"/></SelectTrigger>
+                <SelectContent>
+                  {disponiveis.map(modelo=><SelectItem key={modelo.id} value={modelo.id}>
+                    {modelo.nome} · Vol. {modelo.volumes.join(', ')}{modelo.aviso ? ' · Revisão necessária' : ''}
+                  </SelectItem>)}
+                </SelectContent>
+              </Select>
+            ) : <p className="rounded-md bg-white border p-3 text-sm text-emerald-900">Todos os oito modelos já constam no catálogo, inclusive rascunhos. Você ainda pode cadastrar instrumentos novos do zero.</p>}
+            {dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
+              <p className="font-semibold text-emerald-900">Modelo carregado: {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.nome ?? dados.sigla}</p>
+              <p>Confira protocolos vinculados, fontes, alternativas e faixas antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
+              {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso && <p className="text-amber-800 font-medium">{disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso}</p>}
+              <Button type="button" size="sm" variant="outline" onClick={()=>setDados(criarInstrumentoVazio())}>Voltar ao cadastro em branco</Button>
+            </div>}
           </div>}
 
           <section className="space-y-3">
