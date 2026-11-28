@@ -771,8 +771,8 @@ service cloud.firestore {
       allow get, list: if canManageInstrumentos();
       allow create: if canManageInstrumentos()
         && validInstrumentoClinico(request.resource.data)
-        && request.resource.data.estado == 'rascunho'
-        && !('publicadoEm' in request.resource.data)
+        && ((request.resource.data.estado == 'rascunho' && !('publicadoEm' in request.resource.data))
+          || (request.resource.data.versao == 1 && validInstrumentoPublicado(request.resource.data) && request.resource.data.publicadoEm == request.time))
         && validOrigemVersao(request.resource.data, instrumentoId)
         && request.resource.data.criadoEm == request.time
         && request.resource.data.atualizadoEm == request.time
@@ -798,9 +798,13 @@ service cloud.firestore {
             && validInstrumentoClinico(request.resource.data))
           || (resource.data.estado == 'rascunho' && validInstrumentoPublicado(request.resource.data)
             && request.resource.data.publicadoEm == request.time
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            && (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'publicadoEm', 'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
-            ]))
+            ]) || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'estado','publicadoEm','titulo','sigla','descricao','instrucoes','protocoloIds','fontes','perguntas','faixas',
+              'configuracaoFormula','configuracaoClassificador','configuracaoTabela','configuracaoCurva','configuracaoGuiada',
+              'ultimaRevisaoCientifica','proximaRevisaoCientifica','atualizadoEm','atualizadoPorUid','atualizadoPorNome'
+            ]) && validInstrumentoClinico(request.resource.data))))
           || (resource.data.estado == 'publicado'
             && request.resource.data.estado == 'arquivado'
             && request.resource.data.arquivadoEm == request.time

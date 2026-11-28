@@ -1371,3 +1371,15 @@ test('métodos guiados: cadastro, motor, identidade fixa e imutabilidade',async(
  await assertFails(updateDoc(ref,{'configuracaoGuiada.nhbIds':[],atualizadoEm:serverTimestamp()}));
  await assertFails(deleteDoc(ref));
 });
+
+test('publicação atômica: criação direta e edição/publicação de rascunho guiado',async()=>{
+ const uid='gestor-atomico';await seedProfile(uid,'Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ const db=environment.authenticatedContext(uid).firestore();
+ const base=(id:string)=>({titulo:'Modelo',sigla:'GCS',descricao:'Teste',instrucoes:'',tipoMotor:'questionario_pontuado',modeloOrigemId:'guiado_glasgow_adulto',configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_glasgow_adulto',nhbIds:[]},protocoloIds:['p'],fontes:[{id:'f',tipo:'protocolo',titulo:'Teste',url:'',anoOuVersao:'',observacoes:''}],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',serieId:id,versao:1,origemVersaoId:'',estado:'rascunho',criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:'Gestor',atualizadoPorUid:uid,atualizadoPorNome:'Gestor'});
+ const a=doc(db,'instrumentosClinicos','atomico1'),b=doc(db,'instrumentosClinicos','atomico2');
+ await assertSucceeds(setDoc(a,{...base('atomico1'),estado:'publicado',publicadoEm:serverTimestamp()}));
+ await assertSucceeds(setDoc(b,base('atomico2')));
+ await assertFails(updateDoc(b,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_push',nhbIds:[]}}));
+ await assertSucceeds(updateDoc(b,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),titulo:'Revisado',configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_glasgow_adulto',nhbIds:['nhb1']}}));
+ await assertFails(updateDoc(b,{titulo:'Não alterar',atualizadoEm:serverTimestamp()}));
+});

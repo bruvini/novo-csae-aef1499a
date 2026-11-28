@@ -26,7 +26,7 @@ import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarMod
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
 import { informacoesMotor } from '@/domain/instrumentosClinicos/motores';
 import { modelosDisponiveis, montarModeloInstrumento, type ModeloInstrumentoId } from '@/utils/modelosInstrumentosClinicos';
-import { atualizarRascunho, criarRascunho, publicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
+import { atualizarRascunho, criarRascunho, salvarEPublicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
 import type { FaixaInterpretacao, FonteCientifica, InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica, TipoFonte } from '@/types/instrumentosClinicos';
 
 type Props = {
@@ -135,14 +135,13 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     }
     setOcupado(true);
     try {
-      let id=edicao?.id;
-      if (edicao) await atualizarRascunho(edicao,dados,uid,nome);
-      else id=await criarRascunho(dados,uid,nome);
-      if (publicar && id) await publicarInstrumento(id,uid,nome);
+      if(publicar) await salvarEPublicarInstrumento(edicao,dados,uid,nome);
+      else if(edicao) await atualizarRascunho(edicao,dados,uid,nome);
+      else await criarRascunho(dados,uid,nome);
       toast({title:publicar?'Instrumento publicado':'Rascunho salvo', description:publicar?'A versão publicada fica bloqueada para edição.':'O cadastro permanece editável até a publicação.'});
       onOpenChange(false); onSaved();
     } catch(e) {
-      toast({title:'Não foi possível salvar',description:e instanceof Error ? e.message:'Falha inesperada.',variant:'destructive'});
+      toast({title:publicar?'Não foi possível publicar':'Não foi possível salvar',description:e instanceof Error ? (e.message.includes('Missing or insufficient permissions')?'O servidor recusou a operação. Confira se as regras foram publicadas e seu acesso de gestor; nenhuma gravação parcial foi feita nesta tentativa.':e.message):'Falha inesperada.',variant:'destructive'});
       onSaved(); // Atualiza também caso o rascunho tenha sido salvo antes de uma falha na publicação.
     } finally {setOcupado(false);}
   }
