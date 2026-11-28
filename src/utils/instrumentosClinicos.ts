@@ -1,3 +1,4 @@
+import {urlImagemApoioValida} from './imagemInstrumento';
 import { validarGuiado, modeloGuiado, nhbsGuiado } from '@/domain/instrumentosClinicos/modelosGuiados';
 import { validarCurva, nhbsCurva } from '@/domain/instrumentosClinicos/curvasOMS';
 import { validarTabela, nhbsTabela } from '@/domain/instrumentosClinicos/tabelaReferencia';
@@ -92,6 +93,7 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias','criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas','tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar','curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'].includes(d.modeloOrigemId) && !modeloGuiado(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
   if (!d.titulo.trim() || d.titulo.length > 180) erros.push('Informe um nome de até 180 caracteres.');
   if (!d.descricao.trim() || d.descricao.length > 1500) erros.push('Informe a finalidade do instrumento (até 1.500 caracteres).');
+  if(d.imagemApoioUrl!==undefined&&!urlImagemApoioValida(d.imagemApoioUrl))erros.push('Informe uma URL HTTPS válida para a imagem de apoio (até 2.048 caracteres), ou deixe em branco.');
   if (d.sigla.length > 35 || d.instrucoes.length > 2500) erros.push('Sigla ou instruções excedem o limite.');
   if (!['questionario_pontuado','formula_numerica','classificador_criterios','tabela_referencia','curva_percentil'].includes(d.tipoMotor)) erros.push('Tipo de instrumento ainda não implementado.');
   if (d.protocoloIds.length > 20 || new Set(d.protocoloIds).size !== d.protocoloIds.length) erros.push('Revise os protocolos vinculados.');

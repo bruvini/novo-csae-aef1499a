@@ -43,6 +43,8 @@ export interface InstrumentoDefinicao {
   sigla: string;
   descricao: string;
   instrucoes: string;
+  /** Imagem de apoio opcional, HTTPS. String vazia desativa a imagem. */
+  imagemApoioUrl?: string;
   tipoMotor: TipoInstrumentoClinico;
   /** Presente somente quando tipoMotor == formula_numerica. */
   configuracaoFormula?: ConfiguracaoFormulaClinica;

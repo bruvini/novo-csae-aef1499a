@@ -724,13 +724,14 @@ service cloud.firestore {
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
           'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela', 'configuracaoCurva', 'configuracaoGuiada',
-          'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
+          'imagemApoioUrl', 'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
         && boundedString(data.titulo, 180) && data.titulo.size() > 0
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
         && boundedString(data.instrucoes, 2500)
+        && (!('imagemApoioUrl' in data) || (boundedString(data.imagemApoioUrl,2048) && (data.imagemApoioUrl == '' || data.imagemApoioUrl.matches('https://[^ ]+'))))
         && tipo in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios','tabela_referencia','curva_percentil']
         && data.protocoloIds is list && data.protocoloIds.size() <= 20
         && data.fontes is list && data.fontes.size() <= 20
@@ -801,7 +802,7 @@ service cloud.firestore {
           (resource.data.estado == 'rascunho' && request.resource.data.estado == 'rascunho'
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
+              'titulo', 'sigla', 'descricao', 'instrucoes', 'imagemApoioUrl', 'tipoMotor',
               'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela', 'configuracaoCurva', 'configuracaoGuiada',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
@@ -813,7 +814,7 @@ service cloud.firestore {
             && (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'publicadoEm', 'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ]) || (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'estado','publicadoEm','titulo','sigla','descricao','instrucoes','protocoloIds','fontes','perguntas','faixas',
+              'estado','publicadoEm','titulo','sigla','descricao','instrucoes','imagemApoioUrl','protocoloIds','fontes','perguntas','faixas',
               'configuracaoFormula','configuracaoClassificador','configuracaoTabela','configuracaoCurva','configuracaoGuiada',
               'ultimaRevisaoCientifica','proximaRevisaoCientifica','atualizadoEm','atualizadoPorUid','atualizadoPorNome'
             ]) && validInstrumentoClinico(request.resource.data))))

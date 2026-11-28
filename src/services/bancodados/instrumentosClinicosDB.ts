@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocs, getDoc, runTransaction, serverTimestamp,
+  collection, doc, getDocs, getDocsFromServer, getDocFromServer, runTransaction, serverTimestamp,
   setDoc, updateDoc,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
@@ -8,7 +8,7 @@ import { validarInstrumento } from '@/utils/instrumentosClinicos';
 
 /** Catálogo administrativo; a publicação não modifica o Processo de Enfermagem. */
 export async function listarInstrumentosClinicos(): Promise<InstrumentoRegistro[]> {
-  const snap = await getDocs(collection(db, 'instrumentosClinicos'));
+  const snap = await getDocsFromServer(collection(db, 'instrumentosClinicos'));
   return snap.docs.map(item => ({ ...item.data(), id: item.id }) as InstrumentoRegistro);
 }
 export async function listarReferenciasClinicas(): Promise<ReferenciaClinica[]> {
@@ -39,6 +39,7 @@ function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
   return {
     ...(r.modeloOrigemId ? {modeloOrigemId: r.modeloOrigemId} : {}),
     titulo: r.titulo, sigla: r.sigla, descricao: r.descricao, instrucoes: r.instrucoes,
+    ...(r.imagemApoioUrl!==undefined?{imagemApoioUrl:r.imagemApoioUrl}:{}),
     tipoMotor: r.tipoMotor, ...(r.configuracaoFormula ? {configuracaoFormula:r.configuracaoFormula} : {}),
     ...(r.configuracaoClassificador ? {configuracaoClassificador:r.configuracaoClassificador} : {}),
     ...(r.configuracaoTabela ? {configuracaoTabela:r.configuracaoTabela} : {}),
@@ -108,7 +109,10 @@ export async function criarNovaVersao(
   await runTransaction(db, async transaction => {
     const [atual, existente] = await Promise.all([transaction.get(origem),transaction.get(proxima)]);
     if (!atual.exists() || atual.data().estado !== 'publicado') throw new Error('A versão anterior não está publicada.');
-    if (existente.exists()) throw new Error('A próxima versão já existe. Abra o rascunho correspondente.');
+    if (existente.exists()) {
+      if(existente.data().estado==='rascunho'&&existente.data().serieId===registro.serieId&&existente.data().origemVersaoId===registro.id)return;
+      throw new Error('A próxima versão já existe. Abra a versão correspondente no catálogo.');
+    }
     const base = { ...atual.data(), id: atual.id } as InstrumentoRegistro;
     transaction.set(proxima, {
       ...apenasDefinicao(base), serieId: base.serieId, versao: base.versao+1,
@@ -120,7 +124,7 @@ export async function criarNovaVersao(
   return novaId;
 }
 export async function obterInstrumento(id: string): Promise<InstrumentoRegistro | null> {
-  const snap = await getDoc(doc(db, 'instrumentosClinicos', id));
+  const snap = await getDocFromServer(doc(db, 'instrumentosClinicos', id));
   return snap.exists() ? { ...snap.data(), id: snap.id } as InstrumentoRegistro : null;
 }
 

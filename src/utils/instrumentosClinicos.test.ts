@@ -60,3 +60,9 @@ test('versões arquivadas ficam fora da lista ativa, mas podem ser localizadas e
 });
 
 test('filtro por motor combina com filtros existentes',()=>{const d=modeloCAGE();const x={...d,id:'a',estado:'rascunho'} as Parameters<typeof filtrarInstrumentos>[0][number];const filtros={busca:'',protocoloId:'',nhbId:'',estado:'',revisao:''};assert.equal(filtrarInstrumentos([x],{...filtros,motor:'questionario_pontuado'}).length,1);assert.equal(filtrarInstrumentos([x],{...filtros,motor:'tabela_referencia'}).length,0);});
+
+import {imagemApoio,urlImagemApoioValida,IMAGEM_FPS_R} from './imagemInstrumento';
+test('imagem de apoio opcional, HTTPS, compatibilidade FPS-R e remoção explícita',()=>{
+ assert.equal(imagemApoio({modeloOrigemId:'guiado_faces_dor'}),IMAGEM_FPS_R);assert.equal(imagemApoio({modeloOrigemId:'guiado_faces_dor',imagemApoioUrl:''}),'');assert.equal(imagemApoio({modeloOrigemId:'cage'}),'');
+ assert.ok(urlImagemApoioValida('https://example.org/figura.png'));assert.ok(!urlImagemApoioValida('javascript:alert(1)'));assert.ok(!urlImagemApoioValida('http://example.org/figura.png'));assert.ok(!urlImagemApoioValida('https://user:pass@example.org/figura.png'));assert.ok(validarInstrumento({...modeloCAGE(),imagemApoioUrl:'http://example.org'},false).length);
+});
