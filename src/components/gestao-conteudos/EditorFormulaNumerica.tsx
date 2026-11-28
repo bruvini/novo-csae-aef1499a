@@ -47,33 +47,22 @@ function novaExpressao(tipo:TermoFormula['tipo'],c:ConfiguracaoFormulaClinica):T
   if(tipo==='adicionar_dias')return {tipo:'adicionar_dias',data:primeiro(c,'data'),dias:fonteNumericaPadrao(c)};
   if(tipo==='entrada_numerica')return {tipo:'entrada_numerica',chave:primeiro(c,'numero')};
   if(tipo==='parametro_numerico')return {tipo:'parametro_numerico',chave:c.parametros[0]?.chave??''};
+  if(tipo==='valor_opcao'){const campo=c.entradas.find(e=>e.tipo==='opcao');return {tipo:'valor_opcao',chave:campo?.chave??'',valores:(campo?.opcoes??[]).map(o=>({opcao:o.valor,valor:0}))};}
   if(tipo==='operacao')return {tipo:'operacao',operador:'somar',termos:[fonteNumericaPadrao(c),{tipo:'constante',valor:0}]};
   return {tipo:'constante',valor:0};
 }
-function FonteNumerica({valor,config,onChange}:{valor:TermoFormula;config:ConfiguracaoFormulaClinica;onChange:(v:TermoFormula)=>void}) {
-  const numericas=config.entradas.filter(e=>e.tipo==='numero'||e.tipo==='inteiro');
-  const tipos=['constante','entrada_numerica','parametro_numerico'] as const;
-  return <div className="flex flex-wrap items-center gap-2">
-    <Select value={tipos.includes(valor.tipo as typeof tipos[number])?valor.tipo:'constante'}
-      onValueChange={v=>onChange(novaExpressao(v as TermoFormula['tipo'],config))}>
-      <SelectTrigger className="min-w-[130px] flex-1"><SelectValue/></SelectTrigger>
-      <SelectContent>
-        <SelectItem value="constante">Número fixo</SelectItem>
-        <SelectItem value="entrada_numerica" disabled={!numericas.length}>Campo numérico</SelectItem>
-        <SelectItem value="parametro_numerico" disabled={!config.parametros.length}>Parâmetro</SelectItem>
-      </SelectContent>
-    </Select>
-    {valor.tipo==='constante' && <Input aria-label="Valor fixo" type="number" step="any" className="w-28" value={valor.valor}
-      onChange={e=>onChange({...valor,valor:Number(e.target.value)})}/>}
-    {valor.tipo==='entrada_numerica' && <Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}>
-      <SelectTrigger className="flex-1 min-w-[140px]"><SelectValue placeholder="Selecione"/></SelectTrigger>
-      <SelectContent>{numericas.map(e=><SelectItem key={e.chave} value={e.chave}>{e.titulo}</SelectItem>)}</SelectContent>
-    </Select>}
-    {valor.tipo==='parametro_numerico' && <Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}>
-      <SelectTrigger className="flex-1 min-w-[140px]"><SelectValue placeholder="Selecione"/></SelectTrigger>
-      <SelectContent>{config.parametros.map(p=><SelectItem key={p.chave} value={p.chave}>{p.titulo}</SelectItem>)}</SelectContent>
-    </Select>}
-  </div>;
+function FonteNumerica({valor,config,onChange,profundidade=0}:{valor:TermoFormula;config:ConfiguracaoFormulaClinica;onChange:(v:TermoFormula)=>void;profundidade?:number}) {
+ const nums=config.entradas.filter(e=>e.tipo==='numero'||e.tipo==='inteiro'),ops=config.entradas.filter(e=>e.tipo==='opcao');
+ return <div className="rounded border bg-white p-2 space-y-2">
+ <Select value={valor.tipo} onValueChange={v=>onChange(novaExpressao(v as TermoFormula['tipo'],config))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>
+ <SelectItem value="constante">Número fixo</SelectItem><SelectItem value="entrada_numerica" disabled={!nums.length}>Campo numérico</SelectItem><SelectItem value="parametro_numerico" disabled={!config.parametros.length}>Parâmetro</SelectItem><SelectItem value="valor_opcao" disabled={!ops.length}>Valor por alternativa</SelectItem><SelectItem value="operacao" disabled={profundidade>=4}>Operação aninhada</SelectItem><SelectItem value="diferenca_dias" disabled={config.entradas.filter(e=>e.tipo==='data').length<2}>Diferença de datas</SelectItem></SelectContent></Select>
+ {valor.tipo==='constante'&&<Input type="number" step="any" value={valor.valor} onChange={e=>onChange({...valor,valor:Number(e.target.value)})}/>}
+ {valor.tipo==='entrada_numerica'&&<Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{nums.map(e=><SelectItem key={e.chave} value={e.chave}>{e.titulo}</SelectItem>)}</SelectContent></Select>}
+ {valor.tipo==='parametro_numerico'&&<Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{config.parametros.map(p=><SelectItem key={p.chave} value={p.chave}>{p.titulo}</SelectItem>)}</SelectContent></Select>}
+ {valor.tipo==='valor_opcao'&&<><Select value={valor.chave} onValueChange={chave=>onChange({tipo:'valor_opcao',chave,valores:(ops.find(e=>e.chave===chave)?.opcoes??[]).map(o=>({opcao:o.valor,valor:0}))})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{ops.map(e=><SelectItem key={e.chave} value={e.chave}>{e.titulo}</SelectItem>)}</SelectContent></Select>{valor.valores.map((v,i)=><div className="grid grid-cols-2 gap-2" key={v.opcao}><Label>{ops.find(e=>e.chave===valor.chave)?.opcoes?.find(o=>o.valor===v.opcao)?.titulo??v.opcao}</Label><Input type="number" step="any" value={v.valor} onChange={e=>onChange({...valor,valores:valor.valores.map((x,j)=>i===j?{...x,valor:Number(e.target.value)}:x)})}/></div>)}</>}
+ {valor.tipo==='operacao'&&profundidade<5&&<><Select value={valor.operador} onValueChange={v=>onChange({...valor,operador:v as typeof valor.operador,termos:v==='potencia'?valor.termos.slice(0,2):valor.termos})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{[['somar','Somar'],['subtrair','Subtrair'],['multiplicar','Multiplicar'],['dividir','Dividir'],['minimo','Menor valor'],['maximo','Maior valor'],['potencia','Potência']].map(([k,t])=><SelectItem key={k} value={k}>{t}</SelectItem>)}</SelectContent></Select>{valor.termos.map((t,i)=><div key={i} className="space-y-1"><div className="flex justify-between"><Label>Termo {i+1}</Label>{valor.termos.length>2&&<Button type="button" variant="ghost" size="sm" onClick={()=>onChange({...valor,termos:valor.termos.filter((_,j)=>j!==i)})}>Remover</Button>}</div><FonteNumerica valor={t} config={config} profundidade={profundidade+1} onChange={novo=>onChange({...valor,termos:valor.termos.map((x,j)=>i===j?novo:x)})}/></div>)}{valor.termos.length<4&&valor.operador!=='potencia'&&<Button type="button" size="sm" variant="outline" onClick={()=>onChange({...valor,termos:[...valor.termos,fonteNumericaPadrao(config)]})}>Adicionar termo</Button>}</>}
+ {valor.tipo==='diferenca_dias'&&(['inicio','fim'] as const).map(k=><Select key={k} value={valor[k]} onValueChange={v=>onChange({...valor,[k]:v})}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{config.entradas.filter(e=>e.tipo==='data').map(e=><SelectItem key={e.chave} value={e.chave}>{e.titulo}</SelectItem>)}</SelectContent></Select>)}
+ </div>;
 }
 function ExpressaoEditor({saida,config,onChange}:{saida:S;config:ConfiguracaoFormulaClinica;onChange:(s:S)=>void}){
   const e=saida.expressao;
@@ -96,7 +85,7 @@ function ExpressaoEditor({saida,config,onChange}:{saida:S;config:ConfiguracaoFor
             <SelectItem value="entrada_numerica" disabled={!numeros.length}>Valor de um campo numérico</SelectItem>
             <SelectItem value="parametro_numerico" disabled={!config.parametros.length}>Valor de um parâmetro</SelectItem>
             <SelectItem value="constante">Valor fixo</SelectItem>
-            <SelectItem value="operacao">Operação aritmética com 2 valores</SelectItem>
+            <SelectItem value="operacao">Operação aritmética</SelectItem><SelectItem value="valor_opcao" disabled={!config.entradas.some(e=>e.tipo==='opcao')}>Valor por alternativa</SelectItem>
           </>}
       </SelectContent>
     </Select>
@@ -108,20 +97,7 @@ function ExpressaoEditor({saida,config,onChange}:{saida:S;config:ConfiguracaoFor
       <div><Label>Data de origem</Label>{listaDatas(e.data,v=>editarExpressao({...e,data:v}))}</div>
       <div><Label>Quantidade de dias</Label><FonteNumerica valor={e.dias} config={config} onChange={dias=>editarExpressao({...e,dias})}/></div>
     </div>}
-    {(e.tipo==='constante'||e.tipo==='entrada_numerica'||e.tipo==='parametro_numerico') &&
-      <FonteNumerica valor={e} config={config} onChange={editarExpressao}/>}
-    {e.tipo==='operacao'&&<div className="space-y-2">
-      <Select value={e.operador} onValueChange={v=>editarExpressao({...e,operador:v as typeof e.operador})}>
-        <SelectTrigger><SelectValue/></SelectTrigger>
-        <SelectContent>{[
-          ['somar','Somar'],['subtrair','Subtrair'],['multiplicar','Multiplicar'],['dividir','Dividir'],
-          ['minimo','Menor valor'],['maximo','Maior valor'],
-        ].map(([k,v])=><SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-      </Select>
-      {e.termos.slice(0,2).map((termo,i)=><div key={i}><Label>Operando {i+1}</Label>
-        <FonteNumerica valor={termo} config={config} onChange={novo=>editarExpressao({...e,termos:e.termos.map((t,j)=>i===j?novo:t)})}/>
-      </div>)}
-    </div>}
+    {(e.tipo==='constante'||e.tipo==='entrada_numerica'||e.tipo==='parametro_numerico'||e.tipo==='valor_opcao'||e.tipo==='operacao')&&<FonteNumerica valor={e} config={config} onChange={editarExpressao}/>}
   </div>;
 }
 export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Props){
@@ -158,11 +134,12 @@ export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Prop
         </div>
         <div className="grid sm:grid-cols-[1fr_160px] gap-2">
           <div><Label>Rótulo apresentado *</Label><Input value={it.titulo} onChange={e=>entradas((x,j)=>j===i?{...x,titulo:e.target.value}:x)}/></div>
-          <div><Label>Formato</Label><Select value={it.tipo} disabled={!!modelo} onValueChange={v=>entradas((x,j)=>j===i?{...x,tipo:v as E['tipo']}:x)}>
+          <div><Label>Formato</Label><Select value={it.tipo} disabled={!!modelo} onValueChange={v=>entradas((x,j)=>j===i?{...x,tipo:v as E['tipo'],...(v==='opcao'?{opcoes:[{valor:'sim',titulo:'Sim'},{valor:'nao',titulo:'Não'}]}:{opcoes:undefined})}:x)}>
             <SelectTrigger><SelectValue/></SelectTrigger><SelectContent>
-              <SelectItem value="data">Data</SelectItem><SelectItem value="numero">Número decimal</SelectItem><SelectItem value="inteiro">Número inteiro</SelectItem>
+              <SelectItem value="data">Data</SelectItem><SelectItem value="numero">Número decimal</SelectItem><SelectItem value="inteiro">Número inteiro</SelectItem><SelectItem value="opcao">Alternativas</SelectItem>
             </SelectContent></Select></div>
         </div>
+        {it.tipo==='opcao'?<div className="space-y-1">{it.opcoes?.map((o,k)=><div key={o.valor} className="grid grid-cols-2 gap-2"><Label>{o.valor}</Label><Input value={o.titulo} onChange={e=>entradas((x,j)=>j===i?{...x,opcoes:x.opcoes?.map((p,l)=>l===k?{...p,titulo:e.target.value}:p)}:x)}/></div>)}</div>:it.tipo!=='data'&&<div className="grid grid-cols-3 gap-2"><div><Label>Mínimo</Label><Input type="number" step="any" disabled={!!modelo} value={it.minimo??''} onChange={e=>entradas((x,j)=>j===i?{...x,minimo:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div><div><Label>Máximo</Label><Input type="number" step="any" disabled={!!modelo} value={it.maximo??''} onChange={e=>entradas((x,j)=>j===i?{...x,maximo:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div><div><Label>Unidade</Label><Input value={it.unidade??''} onChange={e=>entradas((x,j)=>j===i?{...x,unidade:e.target.value}:x)}/></div></div>}
       </div>)}
     </section>
     <section className="space-y-2">
@@ -217,10 +194,10 @@ export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Prop
       <div className="grid sm:grid-cols-2 gap-3">
         {config.entradas.map(entrada=><div key={entrada.chave}>
           <Label>{entrada.titulo}{entrada.unidade?` (${entrada.unidade})`:''}</Label>
-          <Input aria-label={entrada.titulo} type={entrada.tipo==='data'?'date':'text'} inputMode={entrada.tipo==='data'?undefined:entrada.tipo==='inteiro'?'numeric':'decimal'}
+          {entrada.tipo==='opcao'?<Select value={respostas[entrada.chave]??''} onValueChange={v=>{setSimulado(false);setRespostas(r=>({...r,[entrada.chave]:v}))}}><SelectTrigger><SelectValue placeholder="Selecione"/></SelectTrigger><SelectContent>{entrada.opcoes?.map(o=><SelectItem key={o.valor} value={o.valor}>{o.titulo}</SelectItem>)}</SelectContent></Select>:<Input aria-label={entrada.titulo} type={entrada.tipo==='data'?'date':'text'} inputMode={entrada.tipo==='data'?undefined:entrada.tipo==='inteiro'?'numeric':'decimal'}
             value={respostas[entrada.chave]??(entrada.chave==='data_referencia'?hojeLocal():'')}
             step={entrada.tipo==='inteiro'?'1':'any'}
-            onChange={e=>{setSimulado(false);setRespostas(r=>({...r,[entrada.chave]:e.target.value}))}}/>
+            onChange={e=>{setSimulado(false);setRespostas(r=>({...r,[entrada.chave]:e.target.value}))}}/>}
         </div>)}
       </div>
       <Button type="button" disabled={valido.length>0} onClick={()=>{setRespostas(r=>({...r,...(!r.data_referencia&&config.entradas.some(e=>e.chave==='data_referencia')?{data_referencia:hojeLocal()}:{})}));setSimulado(true);}}>

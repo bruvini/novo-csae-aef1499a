@@ -281,7 +281,7 @@ export default function InstrumentosClinicos() {
                 {!visualizacao.configuracaoFormula.interpretacoes?.length ? <p className="text-xs text-muted-foreground">Não há faixas automáticas. O resultado requer avaliação clínica contextualizada.</p> :
                 visualizacao.configuracaoFormula.interpretacoes.map(f=><div key={f.id} className="rounded-md bg-slate-50 px-3 py-2 text-sm">
                   <p className="font-medium">{visualizacao.configuracaoFormula?.saidas.find(s=>s.chave===f.chaveSaida)?.titulo ?? f.chaveSaida}: {f.titulo}</p>
-                  <p className="text-xs text-muted-foreground">Intervalo: {f.minimo!==undefined?'≥ '+f.minimo:'sem limite inferior'} e {f.maximo!==undefined?'< '+f.maximo:'sem limite superior'} · Sinalização: {f.sinalizacao}</p>
+                  <p className="text-xs text-muted-foreground">Intervalo: {f.minimo!==undefined?(f.incluiMinimo===false?'> ':'≥ ')+f.minimo:'sem limite inferior'} e {f.maximo!==undefined?(f.incluiMaximo===true?'≤ ':'< ')+f.maximo:'sem limite superior'} · Sinalização: {f.sinalizacao}</p>
                   <p className="text-xs mt-1">{f.interpretacao}</p>
                   {!!f.nhbIds.length&&<p className="text-xs text-amber-700">NHBs sugeridas: {obterNomes(f.nhbIds,nhbs).join(', ')}</p>}
                 </div>)}

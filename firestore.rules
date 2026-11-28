@@ -631,10 +631,10 @@ service cloud.firestore {
     function validModeloInstrumento(tipo, modelo, data) {
       return 'configuracaoGuiada' in data
         ? modelo == data.configuracaoGuiada.metodo
-        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq']
+        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer']
         ? (tipo == 'questionario_pontuado' && modelo in ['guiado_evn_dor','guiado_faces_dor'])
-          || (tipo == 'classificador_criterios' && modelo == 'guiado_mowlem')
-          || (tipo == 'formula_numerica' && modelo == 'guiado_scq')
+          || (tipo == 'classificador_criterios' && modelo in ['guiado_mowlem','guiado_kramer'])
+          || (tipo == 'formula_numerica' && modelo in ['guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb'])
         : tipo == 'curva_percentil'
         ? modelo in ['curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'] && modelo == 'curva_oms_' + data.configuracaoCurva.indicador
         : tipo == 'tabela_referencia'

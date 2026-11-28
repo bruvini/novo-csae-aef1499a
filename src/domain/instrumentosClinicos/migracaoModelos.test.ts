@@ -29,3 +29,23 @@ test('apenas v1 cardiovascular é elegível; NHBs e protocolos permanecem',()=>{
  const [i]=planejarMigracaoModelos([v1]);assert.equal(i.tipo,'cardiovascular_v2');assert.equal(i.definicao?.configuracaoGuiada?.versaoEsquema,2);assert.deepEqual(i.definicao?.configuracaoGuiada?.nhbIds,['n']);
  assert.equal(planejarMigracaoModelos([registro('gcs','guiado_glasgow_adulto')]).length,0);
 });
+
+import {executarFormula} from './formulaNumericaTemporal';
+import {executarClassificador} from './classificador';
+test('novos modelos renais e ITB usam fórmulas nativas e limites exatos; Kramer classifica achados',()=>{
+ const lista=['cockcroft_gault','ckd_epi_2021','itb','kramer'].map(x=>registro(x,'guiado_'+x));
+ const itens=planejarMigracaoModelos(lista);
+ assert.equal(itens.length,4);assert.ok(itens.every(i=>i.acao==='criar'),JSON.stringify(itens.map(i=>i.motivo)));
+ const obter=(id:string)=>itens.find(i=>i.serieId===id)!.definicao!;
+ const cg=obter('cockcroft_gault').configuracaoFormula!,e={idade:'60',sexo:'m',peso:'72',tipo_peso:'real',creatinina:'1',elegivel:'sim'};
+ const res=executarFormula(cg,e);assert.ok(res.ok);if(res.ok)assert.equal(res.resultados[0].valor,80);
+ const f=executarFormula(cg,{...e,sexo:'f'});assert.ok(f.ok);if(f.ok)assert.equal(f.resultados[0].valor,68);
+ assert.equal(executarFormula(cg,{...e,elegivel:'nao'}).ok,false);
+ const ckd=obter('ckd_epi_2021').configuracaoFormula!;
+ const t=executarFormula(ckd,{idade:'50',sexo:'m',creatinina:'0.9',elegivel:'sim'});assert.ok(t.ok);if(t.ok)assert.ok(Math.abs(Number(t.resultados[0].valor)-142*.9938**50)<1e-9);
+ const itb=obter('itb').configuracaoFormula!,v={braco_d:'100',braco_e:'100',pediosa_d:'90',tibial_d:'90',pediosa_e:'140',tibial_e:'140'};
+ const i=executarFormula(itb,v);assert.ok(i.ok);if(i.ok){assert.equal(i.resultados[0].interpretacao?.titulo,'Anormal (≤0,90)');assert.equal(i.resultados[1].interpretacao?.titulo,'Normal (1,00–1,40)');}
+ const k=obter('kramer').configuracaoClassificador!;
+ const precoce=executarClassificador(k,{idade_h:23,zona:'um',alarme:'nao'});assert.equal(precoce.estado,'classificado');if(precoce.estado==='classificado')assert.match(precoce.resultado.titulo,/antes de 24/);
+ const tardio=executarClassificador(k,{idade_h:24,zona:'dois',alarme:'nao'});assert.equal(tardio.estado,'classificado');if(tardio.estado==='classificado')assert.match(tardio.resultado.titulo,/Zona 2/);
+});

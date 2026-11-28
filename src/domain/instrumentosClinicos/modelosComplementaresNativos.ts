@@ -2,7 +2,7 @@ import type {InstrumentoDefinicao,TipoInstrumentoClinico,FaixaInterpretacao} fro
 import type {ConfiguracaoClassificador,CampoCriterio,CondicaoCriterio,RegraCriterio} from './classificador';
 import type {ConfiguracaoFormulaClinica,TermoFormula} from './motores';
 import {imagemApoio} from '@/utils/imagemInstrumento';
-const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica'};
+const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios'};
 export function motorComplementarNativo(id?:string){return id?motores[id]:undefined;}
 export function podeConverterComplementar(d:InstrumentoDefinicao){return !!d.configuracaoGuiada&&motorComplementarNativo(d.modeloOrigemId)===d.tipoMotor;}
 const op=(campo:string,valor:string):CondicaoCriterio=>({campo,operador:'igual',valor});
@@ -23,6 +23,46 @@ function scq(nhb:string[]):ConfiguracaoFormulaClinica{
  const expressao:TermoFormula={tipo:'operacao',operador:'somar',termos:grupos.map(g=>({tipo:'operacao',operador:'somar',termos:g.map(([k])=>termo(k))}))};
  return {versaoEsquema:1,entradas:[{chave:'idade',titulo:'Idade completa',tipo:'inteiro',obrigatorio:true,unidade:'anos',minimo:11,maximo:120},...regioes.map(([chave,titulo])=>({chave,titulo:titulo+' — percentual da região afetado',tipo:'numero' as const,obrigatorio:true,unidade:'%',minimo:0,maximo:100}))],parametros:regioes.map(([k,t,p])=>({chave:'peso_'+k,titulo:'Fração corporal — '+t,valor:p/100,unidade:'fração'})),saidas:[{chave:'scq_total',titulo:'Superfície corporal queimada estimada',formato:'numero',unidade:'%',expressao,minimo:0,maximo:100}],interpretacoes:[{id:'scq_positiva',chaveSaida:'scq_total',minimo:0,maximo:100.000001,titulo:'Área estimada — interpretar com profundidade e localização',interpretacao:'A SCQ não determina isoladamente gravidade, reposição volêmica ou destino. Considerar idade, profundidade, locais especiais e lesão inalatória; avaliar medidas conforme protocolo. Zero não exclui lesões superficiais.',sinalizacao:'atencao',nhbIds:[...nhb]}]};
 }
+
+const num=(chave:string,titulo:string,minimo:number,maximo:number,unidade:string,inteiro=false):ConfiguracaoFormulaClinica['entradas'][number]=>({chave,titulo,tipo:inteiro?'inteiro':'numero',obrigatorio:true,minimo,maximo,unidade});
+const escolha=(chave:string,titulo:string,opcoes:[string,string][]):ConfiguracaoFormulaClinica['entradas'][number]=>({chave,titulo,tipo:'opcao',obrigatorio:true,opcoes:opcoes.map(([valor,titulo])=>({valor,titulo}))});
+const inp=(chave:string):TermoFormula=>({tipo:'entrada_numerica',chave});
+const par=(chave:string):TermoFormula=>({tipo:'parametro_numerico',chave});
+const con=(valor:number):TermoFormula=>({tipo:'constante',valor});
+const calc=(operador:Extract<TermoFormula,{tipo:'operacao'}>['operador'],...termos:TermoFormula[]):TermoFormula=>({tipo:'operacao',operador,termos});
+const mapa=(chave:string,valores:Record<string,number>):TermoFormula=>({tipo:'valor_opcao',chave,valores:Object.entries(valores).map(([opcao,valor])=>({opcao,valor}))});
+const sexo=()=>escolha('sexo','Sexo de referência da equação',[['m','Masculino'],['f','Feminino']]);
+const elegivel=(titulo:string)=>escolha('elegivel',titulo,[['sim','Sim'],['nao','Não'],['incerto','Não avaliado']]);
+const restricao:NonNullable<ConfiguracaoFormulaClinica['restricoes']>[number]={tipo:'opcao_igual',campo:'elegivel',valor:'sim',mensagem:'Equação não aplicável sem confirmar elegibilidade e estabilidade da creatinina.'};
+function renal(ckd:boolean,nhb:string[]):ConfiguracaoFormulaClinica{
+ const comum=[num('idade','Idade completa',18,120,'anos',true),sexo(),num('creatinina','Creatinina sérica',.1,30,'mg/dL')];
+ if(!ckd)return {versaoEsquema:1,entradas:[...comum,num('peso','Peso escolhido para a equação',10,350,'kg'),escolha('tipo_peso','Tipo de peso',[['real','Real'],['ideal','Ideal'],['ajustado','Ajustado']]),elegivel('Adulto não gestante, creatinina estável e peso adequado ao contexto?')],restricoes:[restricao],parametros:[{chave:'const_idade',titulo:'Constante de idade',valor:140,unidade:''},{chave:'divisor',titulo:'Divisor',valor:72,unidade:''}],saidas:[{chave:'clcr',titulo:'Depuração estimada de creatinina',formato:'numero',unidade:'mL/min',minimo:0,expressao:calc('dividir',calc('multiplicar',calc('subtrair',par('const_idade'),inp('idade')),inp('peso'),mapa('sexo',{m:1,f:.85})),calc('multiplicar',par('divisor'),inp('creatinina')))}],interpretacoes:[{id:'clcr_contexto',chaveSaida:'clcr',minimo:0,titulo:'Depuração estimada — avaliar contexto',interpretacao:'Resultado não indexado à superfície corporal. Interpretar conforme indicação, peso escolhido e referência específica do medicamento quando aplicável; não diagnostica DRC nem prescreve ajuste de dose.',sinalizacao:'atencao',nhbIds:nhb}]};
+ const razao=()=>calc('dividir',inp('creatinina'),mapa('sexo',{m:.9,f:.7}));
+ const expr=calc('multiplicar',par('constante'),calc('potencia',calc('minimo',razao(),con(1)),mapa('sexo',{m:-.302,f:-.241})),calc('potencia',calc('maximo',razao(),con(1)),par('expoente')),calc('multiplicar',calc('potencia',par('fator_idade'),inp('idade')),mapa('sexo',{m:1,f:1.012})));
+ const classes=[['g5',0,15,'G5'],['g4',15,30,'G4'],['g3b',30,45,'G3b'],['g3a',45,60,'G3a'],['g2',60,90,'G2'],['g1',90,undefined,'G1']] as const;
+ return {versaoEsquema:1,entradas:[...comum,elegivel('Adulto não gestante, creatinina estável e padronizada?')],restricoes:[restricao],parametros:[{chave:'constante',titulo:'Constante CKD-EPI 2021',valor:142,unidade:''},{chave:'expoente',titulo:'Expoente máximo',valor:-1.2,unidade:''},{chave:'fator_idade',titulo:'Fator de idade',valor:.9938,unidade:''}],saidas:[{chave:'tfge',titulo:'Taxa de filtração glomerular estimada',formato:'numero',unidade:'mL/min/1,73 m²',minimo:0,expressao:expr}],interpretacoes:classes.map(([id,minimo,maximo,titulo])=>({id,chaveSaida:'tfge',minimo,maximo,titulo:'Categoria de filtração '+titulo,interpretacao:'Categoria de filtração, não diagnóstico isolado de DRC. Avaliar persistência, albuminúria, contexto e necessidade de avaliação complementar.',sinalizacao:minimo<60?'atencao':'normal',nhbIds:minimo<60?nhb:[]}))};
+}
+function itb(nhb:string[]):ConfiguracaoFormulaClinica{
+ const braco=()=>calc('maximo',inp('braco_d'),inp('braco_e'));
+ const lados=[['d','Direito'],['e','Esquerdo']] as const;
+ return {versaoEsquema:1,entradas:[num('braco_d','PAS braquial direita',30,300,'mmHg'),num('braco_e','PAS braquial esquerda',30,300,'mmHg'),...lados.flatMap(([l,t])=>[num('pediosa_'+l,'PAS pediosa '+t,20,350,'mmHg'),num('tibial_'+l,'PAS tibial posterior '+t,20,350,'mmHg')])],parametros:[],saidas:lados.map(([l,t])=>({chave:'itb_'+l,titulo:'ITB '+t,formato:'numero',expressao:calc('dividir',calc('maximo',inp('pediosa_'+l),inp('tibial_'+l)),braco()),minimo:0})),interpretacoes:lados.flatMap(([l])=>[
+ {id:'itb_'+l+'_anormal',chaveSaida:'itb_'+l,minimo:0,maximo:.9,incluiMaximo:true,titulo:'Anormal (≤0,90)',interpretacao:'Achado compatível com alteração arterial; avaliar em conjunto com sinais, sintomas e protocolo. Não define compressão automaticamente.',sinalizacao:'alterado' as const,nhbIds:nhb},
+ {id:'itb_'+l+'_limite',chaveSaida:'itb_'+l,minimo:.9,maximo:1,incluiMinimo:false,titulo:'Limítrofe (>0,90 e <1,00)',interpretacao:'Correlacionar com avaliação vascular e considerar investigação complementar.',sinalizacao:'atencao' as const,nhbIds:nhb},
+ {id:'itb_'+l+'_normal',chaveSaida:'itb_'+l,minimo:1,maximo:1.4,incluiMaximo:true,titulo:'Normal (1,00–1,40)',interpretacao:'Intervalo de referência do ITB; não exclui doença arterial em todas as situações nem autoriza compressão isoladamente.',sinalizacao:'normal' as const,nhbIds:[]},
+ {id:'itb_'+l+'_naocomp',chaveSaida:'itb_'+l,minimo:1.4,incluiMinimo:false,titulo:'Não compressível (>1,40)',interpretacao:'Avaliação complementar da perfusão arterial pode ser necessária; não interpretar como perfusão normal.',sinalizacao:'atencao' as const,nhbIds:nhb}
+ ])};
+}
+function kramer(nhb:string[]):ConfiguracaoClassificador{
+ const zonas=[['zero','Sem icterícia visível'],['um','Cabeça e pescoço'],['dois','Tronco até umbigo'],['tres','Hipogástrio até coxas'],['quatro','Braços, antebraços e pernas'],['cinco','Mãos e pés'],['incerto','Não avaliável']] as const;
+ const descricao='A inspeção visual não estima bilirrubina nem define fototerapia. Avaliar idade pós-natal em horas, fatores de risco e necessidade de medida objetiva.';
+ const regras:RegraCriterio[]=[regra('alarme',1,[op('alarme','sim')],'Avaliação imediata','Sinal de alarme identificado. Priorizar avaliação clínica e medida objetiva conforme protocolo.',nhb)];
+ zonas.slice(1,6).forEach(([z],i)=>regras.push(regra('precoce_'+z,2+i,[op('zona',z),{campo:'idade_h',operador:'menor',valor:24}],'Icterícia antes de 24 horas — avaliação imediata',descricao,nhb)));
+ regras.push(regra('incerto',7,[op('zona','incerto')],'Extensão não avaliável',descricao,nhb),regra('alarme_incerto',8,[op('alarme','incerto')],'Sinais de alarme não avaliados',descricao,nhb));
+ zonas.slice(1,6).forEach(([z,t],i)=>regras.push(regra('zona_'+z,9+i,[op('zona',z),op('alarme','nao')],'Zona '+(i+1)+' — '+t,descricao,nhb)));
+ regras.push({id:'sem_ictericia',prioridade:14,modo:'todos',condicoes:[op('zona','zero'),op('alarme','nao')],resultado:{titulo:'Sem icterícia visível',interpretacao:'A ausência de icterícia à inspeção não exclui hiperbilirrubinemia; considerar avaliação objetiva conforme indicação.',sinalizacao:'normal',nhbIds:[]}});
+ return {versaoEsquema:1,entradas:[{chave:'idade_h',titulo:'Idade pós-natal',tipo:'numero',minimo:0,maximo:672,inteiro:true,unidade:'horas'},{chave:'zona',titulo:'Extensão mais distal observada',tipo:'opcao',opcoes:zonas.map(([valor,titulo])=>({valor,titulo}))},tri('alarme','Sinais de doença, progressão rápida ou outro sinal de alarme?')],regras,semCorrespondencia:'Avaliação incompleta; não presumir ausência de icterícia.'};
+}
+
 /** Conversão explícita no rascunho: conserva identidade, fontes, vínculos e metadados.
  * Não altera registros publicados nem muda o motor nominal. */
 export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoDefinicao{
@@ -38,6 +78,10 @@ export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoD
  }
  case 'guiado_mowlem':return {...comum,configuracaoClassificador:mowlem(nhb)};
  case 'guiado_scq':return {...comum,configuracaoFormula:scq(nhb)};
+ case 'guiado_cockcroft_gault':return {...comum,configuracaoFormula:renal(false,nhb)};
+ case 'guiado_ckd_epi_2021':return {...comum,configuracaoFormula:renal(true,nhb)};
+ case 'guiado_itb':return {...comum,configuracaoFormula:itb(nhb)};
+ case 'guiado_kramer':return {...comum,configuracaoClassificador:kramer(nhb)};
  default:return d;
  }
 }
