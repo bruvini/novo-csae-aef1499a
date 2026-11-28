@@ -78,6 +78,51 @@ test('visitante não lê coleções privadas e não envia arquivos', async () =>
   await assertFails(uploadBytes(ref(storage, 'protocolos/publico.png'), new Uint8Array([1]), { contentType: 'image/png' }));
 });
 
+
+test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera, versões são imutáveis', async () => {
+  await seedProfile('gestor-instrumentos', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
+  await seedProfile('enfermeiro-instrumentos', 'Liberado', { paginasPermitidas: ['ProcessoEnfermagem'] });
+  await seedProfile('gestor-revogado', 'Revogado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
+  const gestor = environment.authenticatedContext('gestor-instrumentos').firestore();
+  const enfermeiro = environment.authenticatedContext('enfermeiro-instrumentos').firestore();
+  const revogado = environment.authenticatedContext('gestor-revogado').firestore();
+  const cadastro = doc(gestor, 'instrumentosClinicos', 'cage');
+  const base = {
+    titulo: 'CAGE', sigla: 'CAGE', descricao: 'Rastreamento do uso de álcool', instrucoes: 'Quatro respostas binárias.',
+    tipoMotor: 'questionario_pontuado', protocoloIds: ['volume-1'],
+    fontes: [{ id: 'f1', tipo: 'protocolo', titulo: 'Protocolo Florianópolis Volume 1', url: '', anoOuVersao: '2020', observacoes: '' }],
+    perguntas: [{ id: 'p1', codigo: 'C', texto: 'Deveria reduzir o consumo?', obrigatoria: true,
+      alternativas: [{ id: 'a1', texto: 'Não', pontos: 0 }, { id: 'a2', texto: 'Sim', pontos: 1 }] }],
+    faixas: [{ id: 'z1', minimo: 0, maximo: 0, titulo: 'Abaixo do corte', significado: 'Não exclui problemas', sinalizacao: 'sem_alerta', nhbIds: [] },
+      { id: 'z2', minimo: 1, maximo: 1, titulo: 'Atenção', significado: 'Exige avaliação', sinalizacao: 'atencao', nhbIds: [] }],
+    ultimaRevisaoCientifica: '', proximaRevisaoCientifica: '',
+    serieId: 'cage', versao: 1, origemVersaoId: '', estado: 'rascunho',
+    criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
+    criadoPorUid: 'gestor-instrumentos', criadoPorNome: 'Gestora',
+    atualizadoPorUid: 'gestor-instrumentos', atualizadoPorNome: 'Gestora',
+  };
+  await assertFails(getDocs(collection(enfermeiro, 'instrumentosClinicos')));
+  await assertFails(setDoc(doc(enfermeiro, 'instrumentosClinicos', 'invalido'), base));
+  await assertFails(setDoc(doc(revogado, 'instrumentosClinicos', 'invalido'), base));
+  await assertSucceeds(setDoc(cadastro, base));
+  await assertSucceeds(getDoc(cadastro));
+  await assertSucceeds(updateDoc(cadastro, { descricao: 'Rastreamento breve', atualizadoEm: serverTimestamp() }));
+  await assertFails(updateDoc(cadastro, { criadoPorUid: 'enfermeiro-instrumentos', atualizadoEm: serverTimestamp() }));
+  await assertFails(updateDoc(cadastro, { publicadoEm: serverTimestamp(), estado: 'publicado',
+    titulo: 'Alteração não revisada', atualizadoEm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(cadastro, { estado: 'publicado', publicadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
+  await assertFails(updateDoc(cadastro, { titulo: 'Publicação adulterada', atualizadoEm: serverTimestamp() }));
+  await assertFails(deleteDoc(cadastro));
+  await assertSucceeds(setDoc(doc(gestor, 'instrumentosClinicos', 'cage_v2'), {
+    ...base, versao: 2, origemVersaoId: 'cage', estado: 'rascunho',
+    criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(gestor, 'instrumentosClinicos', 'cage_falsa'), {
+    ...base, versao: 4, origemVersaoId: 'cage', estado: 'rascunho',
+    criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
+  }));
+});
+
 test('regras do catálogo aceitam natureza diagnóstica homologada e rejeitam valores inventados', async () => {
   await seedProfile('gestor-catalogo', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
   const db = environment.authenticatedContext('gestor-catalogo').firestore();

@@ -1,0 +1,252 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2, ArrowUp, ArrowDown, FlaskConical, BookOpen, Save, Send } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useToast } from '@/hooks/use-toast';
+import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, criarFaixa, dominioPontuacao, modeloCAGE, normalizar, pontuarInstrumento, validarInstrumento } from '@/utils/instrumentosClinicos';
+import { atualizarRascunho, criarRascunho, publicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
+import type { FaixaInterpretacao, FonteCientifica, InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica, TipoFonte } from '@/types/instrumentosClinicos';
+
+type Props = {
+  open: boolean; onOpenChange: (v: boolean) => void;
+  edicao: InstrumentoRegistro | null; protocolos: ReferenciaClinica[]; nhbs: ReferenciaClinica[];
+  uid: string; nome: string; onSaved: () => void;
+};
+const fonteTipos: Record<TipoFonte, string> = {
+  protocolo: 'Protocolo', diretriz: 'Diretriz', associacao: 'Associação / sociedade científica',
+  artigo: 'Artigo científico', site_institucional: 'Site institucional', outro: 'Outro',
+};
+function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
+  return {
+    titulo: reg.titulo, sigla: reg.sigla, descricao: reg.descricao, instrucoes: reg.instrucoes,
+    tipoMotor: reg.tipoMotor, protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
+    perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
+    faixas: reg.faixas.map(f => ({ ...f, nhbIds: [...f.nhbIds] })),
+    ultimaRevisaoCientifica: reg.ultimaRevisaoCientifica,
+    proximaRevisaoCientifica: reg.proximaRevisaoCientifica,
+  };
+}
+function mover<T>(items: T[], i: number, delta: number): T[] {
+  const k = i+delta;
+  if (k < 0 || k >= items.length) return items;
+  const next=[...items]; const [item]=next.splice(i,1); next.splice(k,0,item); return next;
+}
+function PainelTeste({ instrumento, nhbs }: { instrumento: InstrumentoDefinicao; nhbs: ReferenciaClinica[] }) {
+  const [respostas, setRespostas] = useState<Record<string,string>>({});
+  const teste = useMemo(() => pontuarInstrumento(instrumento,respostas), [instrumento,respostas]);
+  const dominio=dominioPontuacao(instrumento.perguntas);
+  return (
+    <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+      <div className="flex items-center gap-2 font-semibold text-emerald-900"><FlaskConical className="h-4 w-4"/> Simular aplicação (sem salvar dados)</div>
+      <p className="text-xs text-muted-foreground">Teste o cálculo antes de publicar. As respostas não são registradas e não representam avaliação de um paciente.</p>
+      {instrumento.perguntas.map((pergunta,i) => (
+        <div key={pergunta.id} className="space-y-1 rounded-md bg-white p-3 border">
+          <Label className="block text-sm font-medium">{i+1}. {pergunta.texto || 'Pergunta sem enunciado'}</Label>
+          <div className="flex flex-wrap gap-2">
+            {pergunta.alternativas.map(a => (
+              <Button key={a.id} type="button" size="sm" variant={respostas[pergunta.id]===a.id ? 'default':'outline'}
+                onClick={() => setRespostas(r => ({...r,[pergunta.id]:a.id}))}>
+                {a.texto || 'Sem texto'} <span className="ml-1 opacity-60">({a.pontos})</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="rounded-md bg-white border p-3 flex flex-wrap justify-between gap-2">
+        <div>
+          <p className="text-xs text-muted-foreground">Pontuação simulada</p>
+          <p className="font-bold text-xl">{teste ? `${teste.pontos} pontos` : 'Responda todas as perguntas'}</p>
+          <p className="text-xs text-muted-foreground">Possível: {dominio ? `${dominio.minimo}–${dominio.maximo}` : 'indefinido'}</p>
+        </div>
+        <div className="text-sm flex-1 min-w-[210px]">
+          {teste?.faixa ? <>
+            <p className="font-semibold">{teste.faixa.titulo}</p>
+            <p>{teste.faixa.significado}</p>
+            {!!teste.faixa.nhbIds.length && <p className="mt-1 text-xs text-amber-700">NHBs sugeridas (não confirmadas): {teste.faixa.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto ?? 'Não localizada').join(', ')}</p>}
+          </> : <p className="text-muted-foreground">{teste ? 'Sem faixa correspondente. Revise as interpretações.' : 'Aguarde o preenchimento.'}</p>}
+        </div>
+      </div>
+      <Button type="button" variant="outline" size="sm" onClick={()=>setRespostas({})}>Limpar simulação</Button>
+    </section>
+  );
+}
+export default function FormularioInstrumento({ open, onOpenChange, edicao, protocolos, nhbs, uid, nome, onSaved }: Props) {
+  const [dados,setDados]=useState<InstrumentoDefinicao>(()=>edicao?copiarDefinicao(edicao):criarInstrumentoVazio());
+  const [ocupado,setOcupado]=useState(false);
+  const [buscaNHB,setBuscaNHB]=useState('');
+  const { toast }=useToast();
+  useEffect(() => {
+    if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
+  },[open,edicao]);
+  const atualizar = <K extends keyof InstrumentoDefinicao>(chave: K, valor: InstrumentoDefinicao[K]) =>
+    setDados(d=>({...d,[chave]:valor}));
+  const atualizarPergunta=(i:number,patch:Partial<PerguntaInstrumento>)=> atualizar('perguntas',dados.perguntas.map((p,j)=>i===j?{...p,...patch}:p));
+  const atualizarFonte=(i:number,patch:Partial<FonteCientifica>)=>atualizar('fontes',dados.fontes.map((f,j)=>i===j?{...f,...patch}:f));
+  const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
+  const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
+  async function salvar(publicar=false) {
+    const erros=validarInstrumento(dados,publicar);
+    if (erros.length) {
+      toast({title:'Revise o cadastro',description:erros[0],variant:'destructive'});return;
+    }
+    // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
+    if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
+        dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id)))) {
+      toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
+    }
+    setOcupado(true);
+    try {
+      let id=edicao?.id;
+      if (edicao) await atualizarRascunho(edicao,dados,uid,nome);
+      else id=await criarRascunho(dados,uid,nome);
+      if (publicar && id) await publicarInstrumento(id,uid,nome);
+      toast({title:publicar?'Instrumento publicado':'Rascunho salvo', description:publicar?'A versão publicada fica bloqueada para edição.':'O cadastro permanece editável até a publicação.'});
+      onOpenChange(false); onSaved();
+    } catch(e) {
+      toast({title:'Não foi possível salvar',description:e instanceof Error ? e.message:'Falha inesperada.',variant:'destructive'});
+      onSaved(); // Atualiza também caso o rascunho tenha sido salvo antes de uma falha na publicação.
+    } finally {setOcupado(false);}
+  }
+  const dominio=dominioPontuacao(dados.perguntas);
+  return (
+    <Dialog open={open} onOpenChange={v=>!ocupado&&onOpenChange(v)}>
+      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{edicao?'Editar instrumento (rascunho)':'Cadastrar instrumento clínico'}</DialogTitle>
+          <DialogDescription>
+            Questionários pontuados · Gestão de Conteúdos. A aplicação durante consultas será implementada em outra etapa.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-6 py-2">
+          {!edicao && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-100 p-3">
+            <div><p className="font-semibold text-sm text-emerald-900">Primeiro exemplo: CAGE</p><p className="text-xs text-muted-foreground">Preenche quatro questões, pontuações e faixas sem gravar no banco.</p></div>
+            <Button type="button" variant="outline" onClick={()=>setDados(modeloCAGE())}><BookOpen className="mr-2 h-4 w-4"/> Usar modelo CAGE</Button>
+          </div>}
+
+          <section className="space-y-3">
+            <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
+              <div><Label>Nome *</Label><Input value={dados.titulo} maxLength={180} onChange={e=>atualizar('titulo',e.target.value)} placeholder="Ex.: Questionário CAGE"/></div>
+              <div><Label>Sigla</Label><Input value={dados.sigla} maxLength={35} onChange={e=>atualizar('sigla',e.target.value)} placeholder="CAGE"/></div>
+            </div>
+            <div><Label>Finalidade / descrição *</Label><Textarea rows={2} value={dados.descricao} maxLength={1500} onChange={e=>atualizar('descricao',e.target.value)}/></div>
+            <div><Label>Orientações para aplicação</Label><Textarea rows={2} value={dados.instrucoes} maxLength={2500} onChange={e=>atualizar('instrucoes',e.target.value)}/></div>
+            <Badge variant="secondary">Motor: questionário pontuado</Badge>
+          </section>
+
+          <section className="space-y-3">
+            <h3 className="font-semibold border-b pb-2">2. Protocolos vinculados</h3>
+            <p className="text-xs text-muted-foreground">Marque um ou mais protocolos já cadastrados. É possível vincular o mesmo instrumento a vários volumes.</p>
+            <div className="grid sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto border rounded-lg p-3">
+              {protocolos.map(protocolo=><label key={protocolo.id} className="flex gap-2 items-start text-sm cursor-pointer">
+                <Checkbox checked={dados.protocoloIds.includes(protocolo.id)} onCheckedChange={v=>atualizar('protocoloIds',v?[...dados.protocoloIds,protocolo.id]:dados.protocoloIds.filter(id=>id!==protocolo.id))}/>
+                <span>{protocolo.tituloSubconjunto}</span>
+              </label>)}
+              {!protocolos.length && <p className="text-xs text-muted-foreground">Nenhum protocolo cadastrado foi localizado.</p>}
+            </div>
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between border-b pb-2 gap-2">
+              <h3 className="font-semibold">3. Fontes e validade científica</h3>
+              <Button variant="outline" size="sm" type="button" onClick={()=>atualizar('fontes',[...dados.fontes,criarFonte()])}><Plus className="h-4 w-4 mr-1"/> Adicionar fonte</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Cite os protocolos, diretrizes, associações e artigos que fundamentam perguntas, pontuações e critérios. Links externos devem ser HTTPS; referências de protocolo impresso podem ficar sem link.</p>
+            {dados.fontes.map((f,i)=><div key={f.id} className="rounded-lg border p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2"><p className="font-medium text-sm">Fonte {i+1}</p><Button variant="ghost" size="icon" type="button" aria-label="Remover fonte" onClick={()=>atualizar('fontes',dados.fontes.filter((_,j)=>j!==i))}><Trash2 className="w-4 h-4 text-red-600"/></Button></div>
+              <div className="grid sm:grid-cols-2 gap-2">
+                <div><Label>Tipo</Label><Select value={f.tipo} onValueChange={v=>atualizarFonte(i,{tipo:v as TipoFonte})}>
+                  <SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{Object.entries(fonteTipos).map(([v,t])=><SelectItem key={v} value={v}>{t}</SelectItem>)}</SelectContent>
+                </Select></div>
+                <div><Label>Ano / versão (opcional)</Label><Input value={f.anoOuVersao} maxLength={180} onChange={e=>atualizarFonte(i,{anoOuVersao:e.target.value})}/></div>
+              </div>
+              <div><Label>Título completo *</Label><Input value={f.titulo} maxLength={250} onChange={e=>atualizarFonte(i,{titulo:e.target.value})}/></div>
+              <div><Label>Link da fonte {f.tipo==='protocolo'?'(quando disponível)':'*'}</Label><Input type="url" placeholder="https://..." value={f.url} onChange={e=>atualizarFonte(i,{url:e.target.value})}/></div>
+              <div><Label>Observações (opcional)</Label><Textarea rows={2} value={f.observacoes} onChange={e=>atualizarFonte(i,{observacoes:e.target.value})}/></div>
+            </div>)}
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div><Label>Última revisão científica (opcional)</Label><Input type="date" value={dados.ultimaRevisaoCientifica} onChange={e=>atualizar('ultimaRevisaoCientifica',e.target.value)}/></div>
+              <div><Label>Próxima revisão prevista (opcional)</Label><Input type="date" value={dados.proximaRevisaoCientifica} onChange={e=>atualizar('proximaRevisaoCientifica',e.target.value)}/></div>
+            </div>
+            <p className="text-xs text-muted-foreground">Uma data de atualização antiga não implica instrumento desatualizado; somente prazos de revisão configurados recebem lembrete.</p>
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+              <h3 className="font-semibold">4. Perguntas e alternativas</h3>
+              <Button variant="outline" size="sm" type="button" onClick={()=>atualizar('perguntas',[...dados.perguntas,criarPergunta()])}><Plus className="w-4 h-4 mr-1"/> Pergunta</Button>
+            </div>
+            {dados.perguntas.map((p,i)=><div key={p.id} className="border rounded-lg p-3 space-y-3">
+              <div className="flex justify-between items-center gap-2">
+                <p className="font-medium text-sm">Pergunta {i+1} {p.codigo ? `· ${p.codigo}`:''}</p>
+                <div className="flex items-center gap-1">
+                  <Button type="button" size="icon" variant="ghost" aria-label="Subir pergunta" disabled={i===0} onClick={()=>atualizar('perguntas',mover(dados.perguntas,i,-1))}><ArrowUp className="h-4 w-4"/></Button>
+                  <Button type="button" size="icon" variant="ghost" aria-label="Descer pergunta" disabled={i===dados.perguntas.length-1} onClick={()=>atualizar('perguntas',mover(dados.perguntas,i,1))}><ArrowDown className="h-4 w-4"/></Button>
+                  <Button type="button" size="icon" variant="ghost" aria-label="Remover pergunta" onClick={()=>atualizar('perguntas',dados.perguntas.filter((_,j)=>i!==j))}><Trash2 className="h-4 w-4 text-red-600"/></Button>
+                </div>
+              </div>
+              <div className="grid grid-cols-[100px_1fr] gap-2">
+                <div><Label>Código</Label><Input maxLength={20} value={p.codigo} onChange={e=>atualizarPergunta(i,{codigo:e.target.value})}/></div>
+                <div><Label>Enunciado *</Label><Textarea rows={2} maxLength={850} value={p.texto} onChange={e=>atualizarPergunta(i,{texto:e.target.value})}/></div>
+              </div>
+              <label className="flex gap-2 text-sm items-center"><Checkbox checked={p.obrigatoria} onCheckedChange={v=>atualizarPergunta(i,{obrigatoria:!!v})}/> Pergunta obrigatória (exigida na publicação)</label>
+              <div className="space-y-2">
+                {p.alternativas.map((a,j)=><div key={a.id} className="flex flex-wrap gap-2 items-center">
+                  <Input className="flex-1 min-w-[140px]" aria-label={`Alternativa ${j+1}`} value={a.texto} maxLength={300} onChange={e=>atualizarPergunta(i,{alternativas:p.alternativas.map((alt,k)=>k===j?{...alt,texto:e.target.value}:alt)})}/>
+                  <div className="flex items-center gap-1"><Label className="text-xs">Pontos</Label><Input type="number" min={0} max={100} step={1} className="w-20" value={a.pontos} onChange={e=>atualizarPergunta(i,{alternativas:p.alternativas.map((alt,k)=>k===j?{...alt,pontos:Number(e.target.value)}:alt)})}/></div>
+                  <Button type="button" variant="ghost" size="icon" disabled={j===0} aria-label="Subir alternativa" onClick={()=>atualizarPergunta(i,{alternativas:mover(p.alternativas,j,-1)})}><ArrowUp className="h-4 w-4"/></Button>
+                  <Button type="button" variant="ghost" size="icon" disabled={j===p.alternativas.length-1} aria-label="Descer alternativa" onClick={()=>atualizarPergunta(i,{alternativas:mover(p.alternativas,j,1)})}><ArrowDown className="h-4 w-4"/></Button>
+                  <Button type="button" variant="ghost" size="icon" disabled={p.alternativas.length<=2} aria-label="Remover alternativa" onClick={()=>atualizarPergunta(i,{alternativas:p.alternativas.filter((_,k)=>k!==j)})}><Trash2 className="h-4 w-4 text-red-600"/></Button>
+                </div>)}
+                <Button type="button" size="sm" variant="outline" onClick={()=>atualizarPergunta(i,{alternativas:[...p.alternativas,criarAlternativa()]})}><Plus className="w-4 h-4 mr-1"/> Alternativa</Button>
+              </div>
+            </div>)}
+          </section>
+
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b pb-2">
+              <h3 className="font-semibold">5. Interpretação dos escores</h3>
+              <Button type="button" size="sm" variant="outline" onClick={()=>atualizar('faixas',[...dados.faixas,{...criarFaixa(), minimo: dados.faixas.length?dados.faixas[dados.faixas.length-1].maximo+1:(dominio?.minimo??0), maximo:dominio?.maximo??0}])}><Plus className="w-4 h-4 mr-1"/> Faixa</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Pontuação teórica: <strong>{dominio ? `${dominio.minimo} a ${dominio.maximo}`:'indefinida'}</strong>. Ao publicar, as faixas devem cobrir todo o intervalo, sem lacunas ou sobreposição.</p>
+            {dados.faixas.map((f,i)=><div key={f.id} className="rounded-lg border p-3 space-y-2">
+              <div className="flex justify-between gap-2"><p className="font-medium text-sm">Faixa {i+1}</p><Button size="icon" type="button" variant="ghost" aria-label="Remover faixa" onClick={()=>atualizar('faixas',dados.faixas.filter((_,j)=>j!==i))}><Trash2 className="w-4 h-4 text-red-600"/></Button></div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div><Label>Mínimo</Label><Input type="number" step={1} value={f.minimo} onChange={e=>atualizarFaixa(i,{minimo:Number(e.target.value)})}/></div>
+                <div><Label>Máximo</Label><Input type="number" step={1} value={f.maximo} onChange={e=>atualizarFaixa(i,{maximo:Number(e.target.value)})}/></div>
+                <div className="col-span-2"><Label>Sinalização</Label><Select value={f.sinalizacao} onValueChange={v=>atualizarFaixa(i,{sinalizacao:v as FaixaInterpretacao['sinalizacao'],nhbIds:v==='atencao'?f.nhbIds:[]})}>
+                  <SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="sem_alerta">Sem alerta</SelectItem><SelectItem value="atencao">Atenção — avaliar clinicamente</SelectItem></SelectContent>
+                </Select></div>
+              </div>
+              <div><Label>Nome do resultado *</Label><Input maxLength={180} value={f.titulo} onChange={e=>atualizarFaixa(i,{titulo:e.target.value})}/></div>
+              <div><Label>Significado e orientação interpretativa *</Label><Textarea rows={2} maxLength={1500} value={f.significado} onChange={e=>atualizarFaixa(i,{significado:e.target.value})}/></div>
+              {f.sinalizacao==='atencao' && <div className="space-y-2 rounded-lg border bg-amber-50/30 p-3">
+                <Label>NHBs que podem ser sugeridas (não confirmadas automaticamente)</Label>
+                <Input placeholder="Filtrar NHBs" value={buscaNHB} onChange={e=>setBuscaNHB(e.target.value)}/>
+                <div className="grid sm:grid-cols-2 gap-1 max-h-32 overflow-y-auto">
+                  {nhbsFiltradas.map(n=><label key={n.id} className="text-xs flex items-start gap-2 cursor-pointer">
+                    <Checkbox checked={f.nhbIds.includes(n.id)} onCheckedChange={v=>atualizarFaixa(i,{nhbIds:v?[...f.nhbIds,n.id]:f.nhbIds.filter(id=>id!==n.id)})}/>
+                    {n.tituloSubconjunto}
+                  </label>)}
+                </div>
+                <p className="text-xs text-muted-foreground">Selecionadas: {f.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto??'Não localizada').join(', ') || 'Nenhuma'}</p>
+              </div>}
+            </div>)}
+          </section>
+          <PainelTeste instrumento={dados} nhbs={nhbs}/>
+        </div>
+        <div className="sticky bottom-0 bg-white border-t py-3 flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" disabled={ocupado} onClick={()=>onOpenChange(false)}>Cancelar</Button>
+          <Button type="button" variant="secondary" disabled={ocupado} onClick={()=>void salvar(false)}><Save className="h-4 w-4 mr-2"/> Salvar rascunho</Button>
+          <Button type="button" disabled={ocupado} onClick={()=>void salvar(true)}><Send className="h-4 w-4 mr-2"/> Publicar versão</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

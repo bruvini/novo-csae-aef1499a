@@ -1,0 +1,61 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export type TipoInstrumentoClinico = 'questionario_pontuado';
+export type StatusInstrumento = 'rascunho' | 'publicado';
+export type TipoFonte = 'protocolo' | 'diretriz' | 'associacao' | 'artigo' | 'site_institucional' | 'outro';
+export type SinalizacaoFaixa = 'sem_alerta' | 'atencao';
+
+export interface AlternativaInstrumento { id: string; texto: string; pontos: number }
+export interface PerguntaInstrumento {
+  id: string;
+  codigo: string;
+  texto: string;
+  obrigatoria: boolean;
+  alternativas: AlternativaInstrumento[];
+}
+export interface FaixaInterpretacao {
+  id: string;
+  minimo: number;
+  maximo: number;
+  titulo: string;
+  significado: string;
+  sinalizacao: SinalizacaoFaixa;
+  nhbIds: string[];
+}
+export interface FonteCientifica {
+  id: string;
+  tipo: TipoFonte;
+  titulo: string;
+  url: string;
+  anoOuVersao: string;
+  observacoes: string;
+}
+/** Definição editável, independente de paciente ou evolução clínica. */
+export interface InstrumentoDefinicao {
+  titulo: string;
+  sigla: string;
+  descricao: string;
+  instrucoes: string;
+  tipoMotor: TipoInstrumentoClinico;
+  protocoloIds: string[];
+  fontes: FonteCientifica[];
+  perguntas: PerguntaInstrumento[];
+  faixas: FaixaInterpretacao[];
+  ultimaRevisaoCientifica: string; // YYYY-MM-DD ou string vazia
+  proximaRevisaoCientifica: string; // YYYY-MM-DD ou string vazia
+}
+export interface InstrumentoRegistro extends InstrumentoDefinicao {
+  id: string;
+  serieId: string;
+  versao: number;
+  origemVersaoId: string;
+  estado: StatusInstrumento;
+  criadoEm: Timestamp;
+  atualizadoEm: Timestamp;
+  publicadoEm?: Timestamp;
+  criadoPorUid: string;
+  criadoPorNome: string;
+  atualizadoPorUid: string;
+  atualizadoPorNome: string;
+}
+export type ReferenciaClinica = { id: string; tituloSubconjunto: string; tipoSubconjunto: string; volumeProtocolo?: number; urlProtocolo?: string };
