@@ -13,6 +13,7 @@ import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listar
 import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
+import { nhbsCurva, INDICADORES_OMS } from '@/domain/instrumentosClinicos/curvasOMS';
 import { nhbsTabela, faixaTabelaTexto } from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
 import { CATALOGO_MOTORES, informacoesMotor } from '@/domain/instrumentosClinicos/motores';
@@ -38,6 +39,7 @@ export default function InstrumentosClinicos() {
   const [nhbId,setNhbId]=useState('todos');
   const [estado,setEstado]=useState('todos');
   const [revisao,setRevisao]=useState('todos');
+  const [motor,setMotor]=useState('todos');
   const [mostrarHistorico,setMostrarHistorico]=useState(false);
   const [formOpen,setFormOpen]=useState(false);
   const [edicao,setEdicao]=useState<InstrumentoRegistro | null>(null);
@@ -64,8 +66,8 @@ export default function InstrumentosClinicos() {
   const maisRecentes=useMemo(()=>selecionarVersoesVisiveis(registros,estado,mostrarHistorico),[registros,estado,mostrarHistorico]);
   const filtrados=useMemo(()=>filtrarInstrumentos(maisRecentes,{
     busca, protocoloId:protocoloId==='todos'?'':protocoloId, nhbId:nhbId==='todos'?'':nhbId,
-    estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao,
-  }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao]);
+    estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao, motor:motor==='todos'?'':motor,
+  }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao,motor]);
   async function abrirNovo(){
     if(abrindoNovo)return;
     setAbrindoNovo(true);
@@ -120,6 +122,7 @@ export default function InstrumentosClinicos() {
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3"/>
           <Input className="pl-9 w-full" aria-label="Pesquisar instrumentos" placeholder="Buscar nome ou sigla" value={busca} onChange={e=>setBusca(e.target.value)}/>
         </div>
+        <div className="flex-[1_1_190px] min-w-[175px]"><Select value={motor} onValueChange={setMotor}><SelectTrigger aria-label="Filtrar por motor de cálculo"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todos os motores</SelectItem>{CATALOGO_MOTORES.filter(m=>m.estado==='disponivel').map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select></div>
         <div className="flex-[1_1_125px] min-w-[122px]">
           <Select value={protocoloId} onValueChange={setProtocoloId}>
             <SelectTrigger className="w-full" aria-label="Filtrar por protocolo"><SelectValue placeholder="Protocolo"/></SelectTrigger>
@@ -152,7 +155,7 @@ export default function InstrumentosClinicos() {
         <label className="flex h-10 items-center gap-2 px-1 text-sm whitespace-nowrap cursor-pointer shrink-0">
           <Checkbox checked={mostrarHistorico} onCheckedChange={v=>setMostrarHistorico(!!v)}/> Versões anteriores
         </label>
-        <Button variant="ghost" size="sm" className="shrink-0" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMostrarHistorico(false);}}>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMotor('todos');setMostrarHistorico(false);}}>
           <FilterX className="w-4 h-4 mr-1"/> Limpar filtros
         </Button>
       </div>
@@ -178,7 +181,7 @@ export default function InstrumentosClinicos() {
               <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · {informacoesMotor(r.tipoMotor)?.titulo??r.tipoMotor}</div>
             </TableCell>
             <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
-            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set([...r.faixas.flatMap(f=>f.nhbIds),...(r.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(r.configuracaoClassificador),...nhbsTabela(r.configuracaoTabela)])],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
+            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set([...r.faixas.flatMap(f=>f.nhbIds),...(r.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(r.configuracaoClassificador),...nhbsTabela(r.configuracaoTabela),...nhbsCurva(r.configuracaoCurva)])],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
             <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':r.estado==='arquivado'?'Arquivado':'Rascunho'}</Badge></TableCell>
             <TableCell><div className="text-sm">v{r.versao}</div><div className="text-xs text-muted-foreground whitespace-nowrap">{formatarData(r.atualizadoEm)}</div></TableCell>
             <TableCell className="min-w-[142px]"><span className={revisarSituacao(r.proximaRevisaoCientifica)==='pendente'?'text-amber-700 text-xs':'text-xs text-muted-foreground'}>{situacaoRevisao(r.proximaRevisaoCientifica)}</span></TableCell>
@@ -197,11 +200,11 @@ export default function InstrumentosClinicos() {
       </div>}
     </>}
     <div className="rounded-lg border bg-white px-4 py-3">
-      <h4 className="text-sm font-semibold mb-1">Próximos motores de cálculo</h4>
-      <p className="text-xs text-muted-foreground mb-2">Questionários, fórmulas, classificadores e tabelas de referência estão disponíveis no cadastro administrativo. Curvas, percentis e escores-z continuam em preparação.</p>
+      <h4 className="text-sm font-semibold mb-1">Motores de cálculo disponíveis</h4>
+      <p className="text-xs text-muted-foreground mb-2">Os cinco motores estão disponíveis no cadastro administrativo. As curvas iniciais utilizam os padrões OMS 2006; a integração assistencial permanece futura.</p>
       <div className="flex flex-wrap gap-2">
-        {CATALOGO_MOTORES.filter(m=>m.estado==='planejado').map(m=>(
-          <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo} · em preparação</span>
+        {CATALOGO_MOTORES.map(m=>(
+          <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo}</span>
         ))}
       </div>
     </div>
@@ -239,7 +242,7 @@ export default function InstrumentosClinicos() {
           <p>{visualizacao.descricao}</p>
           {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
           <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
-          {visualizacao.configuracaoTabela?<div className="space-y-3">
+          {visualizacao.configuracaoCurva?<div className="rounded border p-3 space-y-2"><p><strong>Indicador:</strong> {INDICADORES_OMS.find(i=>i.id===visualizacao.configuracaoCurva?.indicador)?.titulo}</p><p>Referência: {visualizacao.configuracaoCurva.referencia}</p><p>Dados LMS oficiais congelados; idade por DN e data da avaliação.</p><p>NHBs sugeridas para resultados alterados: {obterNomes(visualizacao.configuracaoCurva.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>:visualizacao.configuracaoTabela?<div className="space-y-3">
             <p><strong>Medida:</strong> {visualizacao.configuracaoTabela.medida.titulo} ({visualizacao.configuracaoTabela.medida.unidade})</p>
             <div className="overflow-x-auto border rounded"><table className="w-full text-xs"><thead><tr className="bg-slate-50">{visualizacao.configuracaoTabela.dimensoes.map(d=><th className="p-2 text-left" key={d.chave}>{d.titulo}</th>)}<th className="p-2 text-left">Referência</th><th className="p-2 text-left">Faixas e interpretação</th></tr></thead><tbody>{visualizacao.configuracaoTabela.linhas.map(l=><tr key={l.id} className="border-t align-top">{visualizacao.configuracaoTabela?.dimensoes.map(d=><td className="p-2" key={d.chave}>{d.opcoes.find(o=>o.valor===l.chaves[d.chave])?.titulo??'Não localizada'}</td>)}<td className="p-2">{l.referencia}{l.media!==null&&<p>Média: {l.media}</p>}</td><td className="p-2 space-y-2">{l.faixas.map(f=><div key={f.id}><p className="font-semibold">{faixaTabelaTexto(f,visualizacao.configuracaoTabela?.medida.unidade)} · {f.resultado.titulo}</p><p>{f.resultado.interpretacao}</p>{f.resultado.nhbIds.length>0&&<p>NHBs: {obterNomes(f.resultado.nhbIds,nhbs).join(', ')}</p>}</div>)}</td></tr>)}</tbody></table></div>
             <p className="text-xs text-muted-foreground">{visualizacao.configuracaoTabela.semCorrespondencia}</p>

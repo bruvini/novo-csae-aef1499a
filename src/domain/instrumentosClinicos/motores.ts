@@ -38,8 +38,8 @@ export const CATALOGO_MOTORES = [
     id: 'curva_percentil',
     titulo: 'Curvas, percentis e escores-z',
     descricao: 'Aplicação de parâmetros antropométricos e séries normativas versionadas.',
-    exemplos: ['Curvas de crescimento infantil'],
-    estado: 'planejado',
+    exemplos: ['WHO 2006 — peso, estatura, IMC, perímetro cefálico e peso/comprimento'],
+    estado: 'disponivel',
   },
 ] as const;
 

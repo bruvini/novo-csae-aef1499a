@@ -58,3 +58,5 @@ test('versões arquivadas ficam fora da lista ativa, mas podem ser localizadas e
   assert.deepEqual(selecionarVersoesVisiveis(dados,'publicado',false).map(x=>x.id),['a1']);
   assert.deepEqual(selecionarVersoesVisiveis(dados,'todos',true).map(x=>x.id),['a1','b1']);
 });
+
+test('filtro por motor combina com filtros existentes',()=>{const d=modeloCAGE();const x={...d,id:'a',estado:'rascunho'} as Parameters<typeof filtrarInstrumentos>[0][number];const filtros={busca:'',protocoloId:'',nhbId:'',estado:'',revisao:''};assert.equal(filtrarInstrumentos([x],{...filtros,motor:'questionario_pontuado'}).length,1);assert.equal(filtrarInstrumentos([x],{...filtros,motor:'tabela_referencia'}).length,0);});

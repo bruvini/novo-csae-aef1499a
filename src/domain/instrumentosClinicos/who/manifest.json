@@ -1,0 +1,54 @@
+{
+  "fonte": "WHO Child Growth Standards (2006), WHO anthro",
+  "commit": "b776d8a12b1c97369c748b561159fd2ec4f4db58",
+  "arquivos": {
+    "peso_idade": {
+      "path": "data-raw/growthstandards/weianthro.txt",
+      "blob": "e2af85d4a973ca1fe4f731c401a770287c57e1db",
+      "linhas": 3654,
+      "min": 0,
+      "max": 1826,
+      "mul": 1
+    },
+    "estatura_idade": {
+      "path": "data-raw/growthstandards/lenanthro.txt",
+      "blob": "e592bb0dbf4f1c25c4607a7160a33d84b0fb5308",
+      "linhas": 3654,
+      "min": 0,
+      "max": 1826,
+      "mul": 1
+    },
+    "imc_idade": {
+      "path": "data-raw/growthstandards/bmianthro.txt",
+      "blob": "21bbd4c0bf207de615a60cc171a5532c2aef1dce",
+      "linhas": 3654,
+      "min": 0,
+      "max": 1826,
+      "mul": 1
+    },
+    "pc_idade": {
+      "path": "data-raw/growthstandards/hcanthro.txt",
+      "blob": "53e2f8bf9a367976052af1fb0d84be177c80dd8a",
+      "linhas": 3654,
+      "min": 0,
+      "max": 1826,
+      "mul": 1
+    },
+    "peso_comprimento": {
+      "path": "data-raw/growthstandards/wflanthro.txt",
+      "blob": "3b5620579a42e380b73705359b97754d8fbefab6",
+      "linhas": 1302,
+      "min": 450,
+      "max": 1100,
+      "mul": 10
+    },
+    "peso_altura": {
+      "path": "data-raw/growthstandards/wfhanthro.txt",
+      "blob": "2efe8d2b0ce5ff19bec33d97d1c98e3808c03de8",
+      "linhas": 1102,
+      "min": 650,
+      "max": 1200,
+      "mul": 10
+    }
+  }
+}
