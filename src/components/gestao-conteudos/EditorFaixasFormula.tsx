@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -13,6 +13,26 @@ type Props = {config: ConfiguracaoFormulaClinica; onChange:(v:ConfiguracaoFormul
 
 const normalizar=(texto:string)=>texto.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
 const numeroTexto=(v:number|undefined)=>v===undefined?'':String(v);
+function CampoLimite({valor,onCommit,descricao}:{valor:number|undefined;onCommit:(n:number|undefined)=>void;descricao:string}){
+  const [texto,setTexto]=useState(numeroTexto(valor));
+  const [invalido,setInvalido]=useState(false);
+  useEffect(()=>{if(valor===undefined||Number.isFinite(valor)){setTexto(numeroTexto(valor));setInvalido(false);}},[valor]);
+  const confirmar=()=>{
+    const valorDigitado=texto.trim().replace(',','.');
+    if(!valorDigitado){onCommit(undefined);setInvalido(false);return;}
+    if(!/^-?\d+(?:\.\d+)?$/.test(valorDigitado)){
+      setInvalido(true);onCommit(Number.NaN);return;
+    }
+    onCommit(Number(valorDigitado));
+    setInvalido(false);
+  };
+  return <>
+    <Input inputMode="decimal" type="text" aria-label={descricao} placeholder="Sem limite"
+      value={texto} onChange={event=>{setTexto(event.target.value);setInvalido(false);}}
+      onBlur={confirmar}/>
+    {invalido&&<p role="alert" className="text-xs text-red-700">Digite um número válido (ex.: 18,5).</p>}
+  </>;
+}
 const rotuloSinalizacao:Record<FaixaReferenciaFormula['sinalizacao'],string>={
   normal:'Normal / sem alteração por este critério',
   alterado:'Alteração / resultado fora da referência',
@@ -61,10 +81,8 @@ export default function EditorFaixasFormula({config,onChange,nhbs}:Props) {
             </Button>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div><Label>Mínimo (≥)</Label><Input inputMode="decimal" type="text" placeholder="Sem limite"
-              value={numeroTexto(f.minimo)} onChange={ev=>editar(f.id,{minimo:ev.target.value.trim()===''?undefined:Number(ev.target.value.replace(',','.'))})}/></div>
-            <div><Label>Máximo (&lt;)</Label><Input inputMode="decimal" type="text" placeholder="Sem limite"
-              value={numeroTexto(f.maximo)} onChange={ev=>editar(f.id,{maximo:ev.target.value.trim()===''?undefined:Number(ev.target.value.replace(',','.'))})}/></div>
+            <div><Label>Mínimo (≥)</Label><CampoLimite descricao="Limite mínimo" valor={f.minimo} onCommit={minimo=>editar(f.id,{minimo})}/></div>
+            <div><Label>Máximo (&lt;)</Label><CampoLimite descricao="Limite máximo" valor={f.maximo} onCommit={maximo=>editar(f.id,{maximo})}/></div>
             <div><Label>Sinalização</Label>
               <Select value={f.sinalizacao} onValueChange={v=>editar(f.id,{sinalizacao:v as FaixaReferenciaFormula['sinalizacao'],nhbIds:v==='normal'?[]:f.nhbIds})}>
                 <SelectTrigger><SelectValue/></SelectTrigger>
