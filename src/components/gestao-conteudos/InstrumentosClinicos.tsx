@@ -9,11 +9,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listarReferenciasClinicas, excluirRascunhoInstrumento, arquivarInstrumentoPublicado, restaurarInstrumentoArquivado } from '@/services/bancodados/instrumentosClinicosDB';
+import { ehNHB, ehProtocolo, criarNovaVersao, obterInstrumento, listarInstrumentosClinicos, listarReferenciasClinicas, excluirRascunhoInstrumento, arquivarInstrumentoPublicado, restaurarInstrumentoArquivado } from '@/services/bancodados/instrumentosClinicosDB';
 import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
-import { nhbsGuiado, modeloGuiado } from '@/domain/instrumentosClinicos/modelosGuiados';
+import ImagemApoioInstrumento from './ImagemApoioInstrumento';
+import {imagemApoio} from '@/utils/imagemInstrumento';
+import { nhbsGuiado, modeloGuiado, modeloGuiadoConfigurado } from '@/domain/instrumentosClinicos/modelosGuiados';
 import { nhbsCurva, INDICADORES_OMS } from '@/domain/instrumentosClinicos/curvasOMS';
 import { nhbsTabela, faixaTabelaTexto } from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
@@ -82,10 +84,14 @@ export default function InstrumentosClinicos() {
     setBusy(true);
     try {
       const existente=registros.find(r=>r.serieId===reg.serieId && r.versao===reg.versao+1);
-      if(existente){abrirEdicao(existente);return;}
-      await criarNovaVersao(reg,sessionData?.uid ?? '',sessionData?.nomeCompleto ?? '');
-      await carregar();
-      toast({title:'Nova versão criada',description:'Abra a versão em rascunho para revisar e publicar.'});
+      if(existente?.estado==='rascunho'){setEstado('todos');abrirEdicao(existente);return;}
+      const id=await criarNovaVersao(reg,sessionData?.uid ?? '',sessionData?.nomeCompleto ?? '');
+      const novo=await obterInstrumento(id);
+      if(!novo||novo.estado!=='rascunho')throw Error('A versão foi solicitada, mas não foi possível confirmar o rascunho. Atualize o catálogo.');
+      setRegistros(anteriores=>[...anteriores.filter(r=>r.id!==novo.id),novo]);
+      setEstado('todos');
+      abrirEdicao(novo);
+      toast({title:'Nova versão criada',description:'Rascunho aberto para revisão; a publicação anterior permanece preservada.'});
     } catch(e) {
       toast({title:'Falha ao criar versão',description:e instanceof Error?e.message:'Erro inesperado.',variant:'destructive'});
     } finally {setBusy(false);}
@@ -242,8 +248,9 @@ export default function InstrumentosClinicos() {
           <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">{informacoesMotor(visualizacao.tipoMotor)?.titulo??visualizacao.tipoMotor}</Badge></div>
           <p>{visualizacao.descricao}</p>
           {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
+          <ImagemApoioInstrumento url={imagemApoio(visualizacao)}/>
           <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
-          {visualizacao.configuracaoGuiada?<div className="rounded border p-3 space-y-2"><p><strong>Método guiado:</strong> {modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.titulo??'Método indisponível'}</p><p>Versão do esquema: {visualizacao.configuracaoGuiada.versaoEsquema}. Lógica versionada; fontes, metadados e NHBs revisáveis.</p>{visualizacao.configuracaoGuiada.metasLDL&&<p className="text-xs">Metas LDL (mg/dL, limite exclusivo): {Object.entries(visualizacao.configuracaoGuiada.metasLDL).map(([k,v])=>k+' &lt; '+v).join(' · ')}</p>}{modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.alertaRevisao&&<p className="text-xs text-amber-800">{modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.alertaRevisao}</p>}<div className="space-y-2">{modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.entradas.map(c=><div key={c.id} className="border-b pb-1"><p className="font-medium">{c.titulo}{c.unidade?' ('+c.unidade+')':''}</p>{c.ajuda&&<p className="text-xs">{c.ajuda}</p>}{c.opcoes&&<p className="text-xs">{c.opcoes.map(o=>o.titulo).join(' · ')}</p>}</div>)}</div><p>NHBs sugeridas: {obterNomes(visualizacao.configuracaoGuiada.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>:visualizacao.configuracaoCurva?<div className="rounded border p-3 space-y-2"><p><strong>Indicador:</strong> {INDICADORES_OMS.find(i=>i.id===visualizacao.configuracaoCurva?.indicador)?.titulo}</p><p>Referência: {visualizacao.configuracaoCurva.referencia}</p><p>Dados LMS oficiais congelados; idade por DN e data da avaliação.</p><p>NHBs sugeridas para resultados alterados: {obterNomes(visualizacao.configuracaoCurva.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>:visualizacao.configuracaoTabela?<div className="space-y-3">
+          {visualizacao.configuracaoGuiada?<div className="rounded border p-3 space-y-2"><p><strong>Método guiado:</strong> {modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.titulo??'Método indisponível'}</p><p>Versão do esquema: {visualizacao.configuracaoGuiada.versaoEsquema}. Lógica versionada; fontes, metadados e NHBs revisáveis.</p>{visualizacao.configuracaoGuiada.metasLDL&&<p className="text-xs">Metas LDL (mg/dL, limite exclusivo): {Object.entries(visualizacao.configuracaoGuiada.metasLDL).map(([k,v])=>k+' &lt; '+v).join(' · ')}</p>}{modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.alertaRevisao&&<p className="text-xs text-amber-800">{modeloGuiado(visualizacao.configuracaoGuiada.metodo,visualizacao.configuracaoGuiada.versaoEsquema)?.alertaRevisao}</p>}<div className="space-y-2">{modeloGuiadoConfigurado(visualizacao.configuracaoGuiada)?.entradas.map(c=><div key={c.id} className="border-b pb-1"><p className="font-medium">{c.titulo}{c.unidade?' ('+c.unidade+')':''}</p>{c.ajuda&&<p className="text-xs">{c.ajuda}</p>}{c.opcoes&&<p className="text-xs">{c.opcoes.map(o=>o.titulo).join(' · ')}</p>}</div>)}</div>{visualizacao.configuracaoGuiada.faixasResultado?.map(f=><div key={f.id} className="rounded border p-2"><p className="font-medium">{f.saida} · {f.minimo===undefined?'Sem mínimo':(f.incluiMinimo?'≥ ':'> ')+f.minimo} · {f.maximo===undefined?'Sem máximo':(f.incluiMaximo?'≤ ':'< ')+f.maximo}</p><p>{f.titulo} — {f.interpretacao}</p><p className="text-xs">NHBs: {obterNomes(f.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>)}<p>NHBs sugeridas: {obterNomes(nhbsGuiado(visualizacao.configuracaoGuiada),nhbs).join(', ')||'Nenhuma'}</p></div>:visualizacao.configuracaoCurva?<div className="rounded border p-3 space-y-2"><p><strong>Indicador:</strong> {INDICADORES_OMS.find(i=>i.id===visualizacao.configuracaoCurva?.indicador)?.titulo}</p><p>Referência: {visualizacao.configuracaoCurva.referencia}</p><p>Dados LMS oficiais congelados; idade por DN e data da avaliação.</p><p>NHBs sugeridas para resultados alterados: {obterNomes(visualizacao.configuracaoCurva.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>:visualizacao.configuracaoTabela?<div className="space-y-3">
             <p><strong>Medida:</strong> {visualizacao.configuracaoTabela.medida.titulo} ({visualizacao.configuracaoTabela.medida.unidade})</p>
             <div className="overflow-x-auto border rounded"><table className="w-full text-xs"><thead><tr className="bg-slate-50">{visualizacao.configuracaoTabela.dimensoes.map(d=><th className="p-2 text-left" key={d.chave}>{d.titulo}</th>)}<th className="p-2 text-left">Referência</th><th className="p-2 text-left">Faixas e interpretação</th></tr></thead><tbody>{visualizacao.configuracaoTabela.linhas.map(l=><tr key={l.id} className="border-t align-top">{visualizacao.configuracaoTabela?.dimensoes.map(d=><td className="p-2" key={d.chave}>{d.opcoes.find(o=>o.valor===l.chaves[d.chave])?.titulo??'Não localizada'}</td>)}<td className="p-2">{l.referencia}{l.media!==null&&<p>Média: {l.media}</p>}</td><td className="p-2 space-y-2">{l.faixas.map(f=><div key={f.id}><p className="font-semibold">{faixaTabelaTexto(f,visualizacao.configuracaoTabela?.medida.unidade)} · {f.resultado.titulo}</p><p>{f.resultado.interpretacao}</p>{f.resultado.nhbIds.length>0&&<p>NHBs: {obterNomes(f.resultado.nhbIds,nhbs).join(', ')}</p>}</div>)}</td></tr>)}</tbody></table></div>
             <p className="text-xs text-muted-foreground">{visualizacao.configuracaoTabela.semCorrespondencia}</p>

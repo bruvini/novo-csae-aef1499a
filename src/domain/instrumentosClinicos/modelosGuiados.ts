@@ -2,14 +2,15 @@ import {z} from 'zod';
 import type {InstrumentoDefinicao,InstrumentoRegistro,ReferenciaClinica,TipoInstrumentoClinico,FonteCientifica} from '@/types/instrumentosClinicos';
 import {idadeNaAvaliacao} from './idadeClinica';
 import {calcularHearts,calcularPrevent} from './riscoCardiovascular';
+import {esquemaFaixaGuiada,esquemaRotuloGuiado,saidasGuiadas,validarFaixasGuiadas,encontrarInterpretacoesGuiadas,type FaixaResultadoGuiado,type RotuloEntradaGuiada,type SaidaNumericaGuiada} from './interpretacoesGuiadas';
 
 type Valor=number|string;
 export type EntradaGuiada={id:string;titulo:string;tipo:'numero'|'opcao';unidade?:string;min?:number;max?:number;inteiro?:boolean;opcoes?:{valor:string;titulo:string}[];ajuda?:string};
 export type ModeloGuiado={id:string;titulo:string;sigla:string;motor:TipoInstrumentoClinico;volumes:number[];secao:string;descricao:string;instrucoes:string;entradas:EntradaGuiada[];fontes?:FonteCientifica[];externo?:string;alertaRevisao?:string};
 export const METAS_LDL_PADRAO={baixo:115,intermediario:100,alto:70,muito_alto:50,extremo:40};
 export type MetasLDL=typeof METAS_LDL_PADRAO;
-export type ConfiguracaoGuiada={versaoEsquema:1|2;metodo:string;nhbIds:string[];metasLDL?:MetasLDL};
-export type RetornoGuiado={estado:'calculado'|'revisar'|'invalido';titulo:string;detalhes:string[];valores?:{rotulo:string;valor:string}[];atencao:boolean;nhbIds:string[]};
+export type ConfiguracaoGuiada={versaoEsquema:1|2;metodo:string;nhbIds:string[];metasLDL?:MetasLDL;rotulosEntradas?:RotuloEntradaGuiada[];faixasResultado?:FaixaResultadoGuiado[]};
+export type RetornoGuiado={estado:'calculado'|'revisar'|'invalido';titulo:string;detalhes:string[];valores?:SaidaNumericaGuiada[];interpretacoes?:ReturnType<typeof encontrarInterpretacoesGuiadas>;atencao:boolean;nhbIds:string[]};
 const n=(id:string,titulo:string,min:number,max:number,unidade:string,inteiro=false,ajuda?:string):EntradaGuiada=>({id,titulo,tipo:'numero',min,max,unidade,inteiro,ajuda});
 const o=(id:string,titulo:string,opcoes:[string,string][],ajuda?:string):EntradaGuiada=>({id,titulo,tipo:'opcao',opcoes:opcoes.map(([valor,titulo])=>({valor,titulo})),ajuda});
 const yn=(id:string,titulo:string,ajuda?:string)=>o(id,titulo,[['sim','Sim'],['nao','Não'],['incerto','Não avaliado / incerto']],ajuda);
@@ -61,9 +62,13 @@ const novos:Record<string,Partial<ModeloGuiado>>={
  guiado_prevent_externo:{titulo:'PREVENT — risco cardiovascular e aterosclerótico em 10 anos',sigla:'PREVENT',descricao:'Implementação independente das equações base PREVENT-CVD e PREVENT-ASCVD de 10 anos, com coeficientes publicados por Khan et al.',instrucoes:'Adultos 30–79 anos sem DCV conhecida, doença subclínica grave, condição cardiovascular hereditária, doença renal terminal, gestação ou expectativa de vida limitada. TFGe indexada, creatinina estável, CT/HDL em mg/dL. Modelo base sem UACR/HbA1c/SDI, sem risco de 30 anos nem HF isolado. Modelo desenvolvido nos EUA; não implica calibração brasileira.',externo:undefined,alertaRevisao:'Implementação independente das equações publicadas, não código licenciado da AHA. Conferir coeficientes e casos externos; população de derivação dos EUA.',entradas:[n('idade','Idade completa',30,79,'anos',true),sexo,n('ct','Colesterol total',130,320,'mg/dL'),n('hdl','HDL',20,100,'mg/dL'),n('pas','PAS',90,200,'mmHg'),n('tfge','TFGe',15,140,'mL/min/1,73 m²'),simNao('diabetes','Diabetes'),simNao('tabaco','Tabagismo atual'),simNao('antihtn','Em uso de anti-hipertensivo'),simNao('statin','Em uso de estatina'),elegivel],fontes:novasFontes.guiado_prevent_externo},
  guiado_ldl_friedewald:{descricao:'Estima LDL-C por Friedewald e compara com meta terapêutica individual conforme risco cardiovascular informado.',instrucoes:'CT, HDL, TG em mg/dL. Não usar TG ≥400 mg/dL ou resultado incompatível. Informar categoria de risco previamente estratificada; sem ela, exibir as metas sem atribuir normalidade. A equação não é editável; metas podem ser configuradas no rascunho com justificativa científica. A SBC 2025 prefere Martin/Hopkins. Não prescrever automaticamente.',entradas:[n('ct','Colesterol total',1,1000,'mg/dL'),n('hdl','HDL',1,300,'mg/dL'),n('tg','Triglicerídeos',0,5000,'mg/dL'),o('risco_cv','Risco cardiovascular previamente estratificado',rotulosRisco)],fontes:novasFontes.guiado_ldl_friedewald}
 };
-const schema=z.object({versaoEsquema:z.union([z.literal(1),z.literal(2)]),metodo:z.string(),nhbIds:z.array(z.string().min(1).max(128)).max(30),metasLDL:z.object({baixo:z.number().finite().min(1).max(300),intermediario:z.number().finite().min(1).max(300),alto:z.number().finite().min(1).max(300),muito_alto:z.number().finite().min(1).max(300),extremo:z.number().finite().min(1).max(300)}).strict().optional()}).strict();
+const schema=z.object({versaoEsquema:z.union([z.literal(1),z.literal(2)]),metodo:z.string(),nhbIds:z.array(z.string().min(1).max(128)).max(30),metasLDL:z.object({baixo:z.number().finite().min(1).max(300),intermediario:z.number().finite().min(1).max(300),alto:z.number().finite().min(1).max(300),muito_alto:z.number().finite().min(1).max(300),extremo:z.number().finite().min(1).max(300)}).strict().optional(),rotulosEntradas:z.array(esquemaRotuloGuiado).max(20).optional(),faixasResultado:z.array(esquemaFaixaGuiada).max(30).optional()}).strict();
 export function modeloGuiado(id:string|undefined,versao:1|2=2){const antigo=MODELOS_GUIADOS_V1.find(m=>m.id===id);if(!antigo)return undefined;const novo=novos[antigo.id];return versao===2&&novo?{...antigo,...novo,fontes:[...(antigo.fontes??[]).filter(f=>!novo.fontes?.some(n=>n.id===f.id)),...(novo.fontes??[])]}:antigo;}
 export const MODELOS_GUIADOS=MODELOS_GUIADOS_V1.map(m=>modeloGuiado(m.id)!);
+export function modeloGuiadoConfigurado(c:ConfiguracaoGuiada){
+ const m=modeloGuiado(c.metodo,c.versaoEsquema);if(!m)return undefined;
+ return {...m,entradas:m.entradas.map(e=>{const p=c.rotulosEntradas?.find(x=>x.id===e.id);return p?{...e,titulo:p.titulo,ajuda:[e.ajuda,p.ajuda].filter(Boolean).join(' · ')}:e;})};
+}
 export const podeAtualizarGuiado=(c?:ConfiguracaoGuiada)=>!!c&&c.versaoEsquema===1&&atualizaveis.includes(c.metodo);
 export function atualizarModeloGuiado(d:InstrumentoDefinicao):InstrumentoDefinicao{
  if(!podeAtualizarGuiado(d.configuracaoGuiada))return d;
@@ -83,9 +88,13 @@ export function validarGuiado(config:unknown,modelo:string|undefined,motor:TipoI
  if(p.data.versaoEsquema===2&&p.data.metodo==='guiado_ldl_friedewald'){
   if(!metas||!(metas.baixo>=metas.intermediario&&metas.intermediario>=metas.alto&&metas.alto>=metas.muito_alto&&metas.muito_alto>=metas.extremo))erros.push('Revise metas LDL: valores positivos, em ordem não crescente conforme risco.');
  }else if(metas!==undefined)erros.push('Metas de LDL incompatíveis com método.');
+ const entradas=modeloGuiado(p.data.metodo,p.data.versaoEsquema)?.entradas??[];
+ const rotulos=p.data.rotulosEntradas??[];
+ if(new Set(rotulos.map(r=>r.id)).size!==rotulos.length||rotulos.some(r=>!entradas.some(e=>e.id===r.id)))erros.push('Rótulos de entrada desconhecidos ou duplicados.');
+ erros.push(...validarFaixasGuiadas((p.data.faixasResultado??[]) as FaixaResultadoGuiado[],saidasGuiadas(p.data.metodo,p.data.versaoEsquema)));
  return erros;
 }
-export const nhbsGuiado=(c?:ConfiguracaoGuiada)=>Array.isArray(c?.nhbIds)?c.nhbIds:[];
+export const nhbsGuiado=(c?:ConfiguracaoGuiada)=>[...new Set([...(Array.isArray(c?.nhbIds)?c.nhbIds:[]),...(Array.isArray(c?.faixasResultado)?c.faixasResultado.flatMap(f=>f.nhbIds??[]):[])])];
 export function montarModeloGuiado(id:string,protocolos:ReferenciaClinica[]=[]):InstrumentoDefinicao{
  const m=modeloGuiado(id);if(!m)throw Error('Modelo não reconhecido.');
  return {modeloOrigemId:m.id,titulo:m.titulo,sigla:m.sigla,descricao:m.descricao,instrucoes:m.instrucoes,tipoMotor:m.motor,configuracaoGuiada:{versaoEsquema:atualizaveis.includes(m.id)?2:1,metodo:m.id,nhbIds:[],...(m.id==='guiado_ldl_friedewald'?{metasLDL:{...METAS_LDL_PADRAO}}:{})},protocoloIds:protocolos.filter(p=>m.volumes.includes(Number(p.volumeProtocolo))).map(p=>p.id),fontes:[protocolo(m),...(m.fontes??[])],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:''};
@@ -96,7 +105,7 @@ export function modelosGuiadosDisponiveis(registros:Pick<InstrumentoRegistro,'mo
 }
 export function idadeGuiada(dn:string,avaliacao:string){return idadeNaAvaliacao(dn,avaliacao)?.anosCompletos??null;}
 const br=(x:number,d=2)=>x.toLocaleString('pt-BR',{maximumFractionDigits:d});
-const valor=(rotulo:string,v:number|string,unidade='')=>({rotulo,valor:typeof v==='number'?br(v)+(unidade?' '+unidade:''):v});
+const valor=(rotulo:string,v:number|string,unidade='',numerico?:number):SaidaNumericaGuiada=>({rotulo,valor:typeof v==='number'?br(v)+(unidade?' '+unidade:''):v,...(typeof v==='number'?{numerico:v}:typeof numerico==='number'?{numerico}: {})});
 const resposta=(titulo:string,detalhes:string[],valores:RetornoGuiado['valores']=[],atencao=false):RetornoGuiado=>({estado:'calculado',titulo,detalhes,valores,atencao,nhbIds:[]});
 const revisar=(titulo:string,detalhes:string[],valores:RetornoGuiado['valores']=[]):RetornoGuiado=>({...resposta(titulo,detalhes,valores,true),estado:'revisar'});
 const invalido=(motivo:string):RetornoGuiado=>({estado:'invalido',titulo:'Sem cálculo',detalhes:[motivo],atencao:false,nhbIds:[]});
@@ -197,7 +206,7 @@ function calcular(m:ModeloGuiado,e:Record<string,Valor>,cfg?:ConfiguracaoGuiada)
  }
  case 'guiado_itb':{
   const b=Math.max(num('braco_d'),num('braco_e')),d=Math.max(num('pediosa_d'),num('tibial_d'))/b,l=Math.max(num('pediosa_e'),num('tibial_e'))/b;
-  return resposta('ITB bilateral',['Interpretar separadamente, sem arredondar para definir faixa. Não determina compressão automaticamente.'],[valor('Direito',br(d,3)+' · '+faixaITB(d)),valor('Esquerdo',br(l,3)+' · '+faixaITB(l)),valor('Maior PAS braquial',b,'mmHg')],d<=.9||d>1.4||d<1||l<=.9||l>1.4||l<1);
+  return resposta('ITB bilateral',['Interpretar separadamente, sem arredondar para definir faixa. Não determina compressão automaticamente.'],[valor('Direito',br(d,3)+' · '+faixaITB(d),'',d),valor('Esquerdo',br(l,3)+' · '+faixaITB(l),'',l),valor('Maior PAS braquial',b,'mmHg')],d<=.9||d>1.4||d<1||l<=.9||l>1.4||l<1);
  }
  case 'guiado_mowlem':
   if(e.reversivel==='sim'&&e.depressivel==='sim'&&e.fibrose==='ausente'&&e.elefantiase==='nao')return resposta('Mowlem grau I',['Reversível com elevação/repouso e depressível.'],[],true);
@@ -231,7 +240,7 @@ function calcular(m:ModeloGuiado,e:Record<string,Valor>,cfg?:ConfiguracaoGuiada)
 export function executarGuiado(config:unknown,motor:TipoInstrumentoClinico,entradas:Record<string,unknown>):RetornoGuiado{
  const p=schema.safeParse(config);if(!p.success||validarGuiado(config,p.data.metodo,motor).length)return invalido('Configuração inválida.');
  const configValidada=p.data as ConfiguracaoGuiada;
- const m=modeloGuiado(configValidada.metodo,configValidada.versaoEsquema)!;const e:Record<string,Valor>={};
+ const m=modeloGuiadoConfigurado(configValidada)!;const e:Record<string,Valor>={};
  for(const campo of m.entradas){
   if(!campoGuiadoVisivel(configValidada,campo.id,entradas.metodo))continue;
   const v=entradas[campo.id];
@@ -248,5 +257,8 @@ export function executarGuiado(config:unknown,motor:TipoInstrumentoClinico,entra
   }else if(typeof v!=='string'||!campo.opcoes?.some(o=>o.valor===v))return invalido('Selecione '+campo.titulo+'.');
   e[campo.id]=v as Valor;
  }
- const r=calcular(m,e,configValidada);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+ const r=calcular(m,e,configValidada);
+ const interpretacoes=r.estado==='calculado'?encontrarInterpretacoesGuiadas(r.valores??[],configValidada.faixasResultado??[]):[];
+ const atencao=r.atencao||interpretacoes.some(x=>x.faixa.sinalizacao!=='normal');
+ return {...r,interpretacoes,atencao,nhbIds:[...new Set([...(r.atencao?configValidada.nhbIds:[]),...interpretacoes.flatMap(x=>x.faixa.nhbIds)])]};
 }

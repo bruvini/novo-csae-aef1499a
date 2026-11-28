@@ -21,3 +21,19 @@ test('v2 LDL: metas editáveis, comparação estrita e ausência de risco',()=>{
 });
 test('v2 HEARTS calcula sem resultado externo',()=>{const d=c('hearts_externo');const r=executarGuiado(d.configuracaoGuiada,d.tipoMotor,{idade:70,sexo:'m',pas:180,tabaco:'nao',diabetes:'nao',elegivel:'sim',metodo:'laboratorial',ct:120});assert.equal(r.valores?.[0].valor,'18 %');});
 test('v2 PREVENT calcula os dois desfechos',()=>{const d=c('prevent_externo');const r=executarGuiado(d.configuracaoGuiada,d.tipoMotor,{idade:55,sexo:'m',ct:185,hdl:50,pas:130,tfge:90,diabetes:'nao',tabaco:'nao',antihtn:'nao',statin:'nao',elegivel:'sim'});assert.equal(r.estado,'calculado');assert.equal(r.valores?.length,3);});
+
+test('faixas guiadas configuráveis usam valor bruto, respeitam fronteiras e NHBs sem reduzir alertas normativos',()=>{
+ const d=c('cockcroft_gault'),cfg=d.configuracaoGuiada!,entrada={idade:60,sexo:'m',peso:72,tipo_peso:'real',creatinina:1,elegivel:'sim'};
+ const faixa={id:'a',saida:'ClCr',minimo:0,maximo:80,incluiMinimo:true,incluiMaximo:true,titulo:'Revisão institucional',interpretacao:'Avaliar contexto e tratamento',sinalizacao:'atencao' as const,nhbIds:['nhb1']};
+ const res=executarGuiado({...cfg,faixasResultado:[faixa]},d.tipoMotor,entrada);
+ assert.equal(res.interpretacoes?.[0].valor,80);assert.deepEqual(res.nhbIds,['nhb1']);
+ assert.equal(executarGuiado({...cfg,faixasResultado:[{...faixa,incluiMaximo:false}]},d.tipoMotor,entrada).interpretacoes?.length,0);
+ assert.equal(executarGuiado({...cfg,faixasResultado:[faixa,{...faixa,id:'b',minimo:80,maximo:100}]},d.tipoMotor,entrada).estado,'invalido');
+ assert.equal(executarGuiado({...cfg,faixasResultado:[faixa]},d.tipoMotor,{...entrada,elegivel:'nao'}).estado,'revisar');
+});
+test('ITB: interpretação por membro sem comparar texto arredondado',()=>{
+ const d=c('itb'),cfg=d.configuracaoGuiada!;
+ const faixa={id:'itb_d',saida:'Direito',minimo:0,maximo:.9,incluiMinimo:true,incluiMaximo:true,titulo:'ITB reduzido',interpretacao:'Avaliar membro direito',sinalizacao:'atencao' as const,nhbIds:['n']};
+ const res=executarGuiado({...cfg,faixasResultado:[faixa]},d.tipoMotor,{braco_d:100,braco_e:100,pediosa_d:85,tibial_d:90,pediosa_e:100,tibial_e:100});
+ assert.equal(res.interpretacoes?.[0].valor,.9);assert.ok(res.nhbIds.includes('n'));
+});

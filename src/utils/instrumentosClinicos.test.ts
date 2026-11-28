@@ -60,3 +60,23 @@ test('versões arquivadas ficam fora da lista ativa, mas podem ser localizadas e
 });
 
 test('filtro por motor combina com filtros existentes',()=>{const d=modeloCAGE();const x={...d,id:'a',estado:'rascunho'} as Parameters<typeof filtrarInstrumentos>[0][number];const filtros={busca:'',protocoloId:'',nhbId:'',estado:'',revisao:''};assert.equal(filtrarInstrumentos([x],{...filtros,motor:'questionario_pontuado'}).length,1);assert.equal(filtrarInstrumentos([x],{...filtros,motor:'tabela_referencia'}).length,0);});
+
+import {imagemApoio,urlImagemApoioValida,IMAGEM_FPS_R} from './imagemInstrumento';
+test('imagem de apoio opcional, HTTPS, compatibilidade FPS-R e remoção explícita',()=>{
+ assert.equal(imagemApoio({modeloOrigemId:'guiado_faces_dor'}),IMAGEM_FPS_R);assert.equal(imagemApoio({modeloOrigemId:'guiado_faces_dor',imagemApoioUrl:''}),'');assert.equal(imagemApoio({modeloOrigemId:'cage'}),'');
+ assert.ok(urlImagemApoioValida('https://example.org/figura.png'));assert.ok(!urlImagemApoioValida('javascript:alert(1)'));assert.ok(!urlImagemApoioValida('http://example.org/figura.png'));assert.ok(!urlImagemApoioValida('https://user:pass@example.org/figura.png'));assert.ok(validarInstrumento({...modeloCAGE(),imagemApoioUrl:'http://example.org'},false).length);
+});
+
+import {converterComplementarNativo,motorComplementarNativo} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
+import {montarModeloGuiado} from '@/domain/instrumentosClinicos/modelosGuiados';
+import {executarClassificador} from '@/domain/instrumentosClinicos/classificador';
+import {executarFormula} from '@/domain/instrumentosClinicos/formulaNumericaTemporal';
+test('modelos complementares nativos preservam série, fontes, protocolos, NHBs e são editáveis',()=>{
+ for(const id of ['guiado_evn_dor','guiado_faces_dor','guiado_scq','guiado_mowlem']){
+  const d=montarModeloGuiado(id);d.protocoloIds=['p'];d.configuracaoGuiada!.nhbIds=['n'];const novo=converterComplementarNativo(d);
+  assert.equal(novo.modeloOrigemId,id);assert.equal(novo.tipoMotor,motorComplementarNativo(id));assert.equal(novo.configuracaoGuiada,undefined);assert.deepEqual(novo.protocoloIds,d.protocoloIds);assert.deepEqual(novo.fontes,d.fontes);assert.deepEqual(validarInstrumento(novo,true),[]);
+  if(novo.perguntas.length){const q=novo.perguntas[0];const r=pontuarInstrumento(novo,{[q.id]:q.alternativas[q.alternativas.length-1].id});assert.equal(r?.pontos,10);assert.deepEqual(r?.faixa?.nhbIds,['n']);}
+  if(novo.configuracaoClassificador){const r=executarClassificador(novo.configuracaoClassificador,{reversivel:'sim',depressivel:'sim',fibrose:'ausente',elefantiase:'nao'});assert.equal(r.estado,'classificado');}
+  if(novo.configuracaoFormula){const r=executarFormula(novo.configuracaoFormula,{idade:'30',cabeca:'100',braco_d:'100',braco_e:'100',tronco_ant:'100',tronco_post:'100',perna_d:'100',perna_e:'100',perineo:'100'});assert.equal(r.ok,true);if(r.ok)assert.equal(r.resultados[0].valor,100);}
+ }
+});
