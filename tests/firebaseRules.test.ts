@@ -1300,3 +1300,21 @@ test('classificador: gestor cadastra/publica, demais usuários não acessam, pub
  await assertFails(updateDoc(ref,{'configuracaoClassificador.semCorrespondencia':'Adulterado',atualizadoEm:serverTimestamp()}));
  await assertFails(deleteDoc(ref));
 });
+
+test('tabela de referência: cadastro, edição, publicação e imutabilidade',async()=>{
+ await seedProfile('gestor-tabela','Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ await seedProfile('enfermeiro-tabela','Liberado',{paginasPermitidas:['ProcessoEnfermagem']});
+ const gestor=environment.authenticatedContext('gestor-tabela').firestore(),outro=environment.authenticatedContext('enfermeiro-tabela').firestore();
+ const id='modelo_tabela_fr_pediatrica',ref=doc(gestor,'instrumentosClinicos',id);
+ const c={versaoEsquema:1,dimensoes:[{chave:'idade',titulo:'Idade',opcoes:[{valor:'a',titulo:'A'},{valor:'b',titulo:'B'}]}],medida:{titulo:'Medida',unidade:'u',casasDecimais:0,minimo:0,maximo:100},linhas:[{id:'l',chaves:{idade:'a'},referencia:'Teste',media:null,faixas:[{id:'f',minimo:null,maximo:10,incluiMinimo:true,incluiMaximo:true,resultado:{titulo:'Teste',interpretacao:'Sintético',sinalizacao:'atencao',nhbIds:[]}}]}],semCorrespondencia:'Sem correspondência'};
+ const dados={titulo:'Teste tabela',sigla:'',descricao:'Teste',instrucoes:'',tipoMotor:'tabela_referencia',modeloOrigemId:'tabela_fr_pediatrica',configuracaoTabela:c,protocoloIds:['p'],fontes:[{id:'f',tipo:'protocolo',titulo:'Teste',url:'',anoOuVersao:'',observacoes:''}],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',serieId:id,versao:1,origemVersaoId:'',estado:'rascunho',criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:'gestor-tabela',criadoPorNome:'Gestor',atualizadoPorUid:'gestor-tabela',atualizadoPorNome:'Gestor'};
+ await assertFails(setDoc(doc(outro,'instrumentosClinicos',id),dados));
+ await assertFails(setDoc(ref,{...dados,configuracaoTabela:{...c,script:'x'}}));
+ await assertFails(setDoc(ref,{...dados,configuracaoTabela:{...c,linhas:[]}}));
+ await assertSucceeds(setDoc(ref,dados));
+ await assertFails(getDoc(doc(outro,'instrumentosClinicos',id)));
+ await assertSucceeds(updateDoc(ref,{titulo:'Revisado',atualizadoEm:serverTimestamp()}));
+ await assertSucceeds(updateDoc(ref,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+ await assertFails(updateDoc(ref,{'configuracaoTabela.semCorrespondencia':'Adulterado',atualizadoEm:serverTimestamp()}));
+ await assertFails(deleteDoc(ref));
+});

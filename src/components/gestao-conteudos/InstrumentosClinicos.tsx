@@ -13,6 +13,7 @@ import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listar
 import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
+import { nhbsTabela, faixaTabelaTexto } from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
 import { CATALOGO_MOTORES, informacoesMotor } from '@/domain/instrumentosClinicos/motores';
 
@@ -177,7 +178,7 @@ export default function InstrumentosClinicos() {
               <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · {informacoesMotor(r.tipoMotor)?.titulo??r.tipoMotor}</div>
             </TableCell>
             <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
-            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set([...r.faixas.flatMap(f=>f.nhbIds),...(r.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(r.configuracaoClassificador)])],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
+            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set([...r.faixas.flatMap(f=>f.nhbIds),...(r.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(r.configuracaoClassificador),...nhbsTabela(r.configuracaoTabela)])],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
             <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':r.estado==='arquivado'?'Arquivado':'Rascunho'}</Badge></TableCell>
             <TableCell><div className="text-sm">v{r.versao}</div><div className="text-xs text-muted-foreground whitespace-nowrap">{formatarData(r.atualizadoEm)}</div></TableCell>
             <TableCell className="min-w-[142px]"><span className={revisarSituacao(r.proximaRevisaoCientifica)==='pendente'?'text-amber-700 text-xs':'text-xs text-muted-foreground'}>{situacaoRevisao(r.proximaRevisaoCientifica)}</span></TableCell>
@@ -197,7 +198,7 @@ export default function InstrumentosClinicos() {
     </>}
     <div className="rounded-lg border bg-white px-4 py-3">
       <h4 className="text-sm font-semibold mb-1">Próximos motores de cálculo</h4>
-      <p className="text-xs text-muted-foreground mb-2">Questionários, fórmulas e classificadores por critérios estão disponíveis no cadastro administrativo. Os demais motores continuam em preparação.</p>
+      <p className="text-xs text-muted-foreground mb-2">Questionários, fórmulas, classificadores e tabelas de referência estão disponíveis no cadastro administrativo. Curvas, percentis e escores-z continuam em preparação.</p>
       <div className="flex flex-wrap gap-2">
         {CATALOGO_MOTORES.filter(m=>m.estado==='planejado').map(m=>(
           <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo} · em preparação</span>
@@ -238,7 +239,11 @@ export default function InstrumentosClinicos() {
           <p>{visualizacao.descricao}</p>
           {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
           <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
-          {visualizacao.configuracaoClassificador?<div className="space-y-3">
+          {visualizacao.configuracaoTabela?<div className="space-y-3">
+            <p><strong>Medida:</strong> {visualizacao.configuracaoTabela.medida.titulo} ({visualizacao.configuracaoTabela.medida.unidade})</p>
+            <div className="overflow-x-auto border rounded"><table className="w-full text-xs"><thead><tr className="bg-slate-50">{visualizacao.configuracaoTabela.dimensoes.map(d=><th className="p-2 text-left" key={d.chave}>{d.titulo}</th>)}<th className="p-2 text-left">Referência</th><th className="p-2 text-left">Faixas e interpretação</th></tr></thead><tbody>{visualizacao.configuracaoTabela.linhas.map(l=><tr key={l.id} className="border-t align-top">{visualizacao.configuracaoTabela?.dimensoes.map(d=><td className="p-2" key={d.chave}>{d.opcoes.find(o=>o.valor===l.chaves[d.chave])?.titulo??'Não localizada'}</td>)}<td className="p-2">{l.referencia}{l.media!==null&&<p>Média: {l.media}</p>}</td><td className="p-2 space-y-2">{l.faixas.map(f=><div key={f.id}><p className="font-semibold">{faixaTabelaTexto(f,visualizacao.configuracaoTabela?.medida.unidade)} · {f.resultado.titulo}</p><p>{f.resultado.interpretacao}</p>{f.resultado.nhbIds.length>0&&<p>NHBs: {obterNomes(f.resultado.nhbIds,nhbs).join(', ')}</p>}</div>)}</td></tr>)}</tbody></table></div>
+            <p className="text-xs text-muted-foreground">{visualizacao.configuracaoTabela.semCorrespondencia}</p>
+          </div>:visualizacao.configuracaoClassificador?<div className="space-y-3">
             <div className="rounded-md border p-3"><strong>Entradas clínicas</strong>{visualizacao.configuracaoClassificador.entradas.map(e=><p key={e.chave}>{e.titulo} · {e.tipo}{e.tipo==='numero'?' ('+e.unidade+')':''}</p>)}</div>
             <div className="rounded-md border p-3 space-y-2"><strong>Regras e prioridades</strong>{[...visualizacao.configuracaoClassificador.regras].sort((a,b)=>a.prioridade-b.prioridade).map(r=><div key={r.id} className="rounded bg-slate-50 p-2"><p className="font-semibold">{r.prioridade}. {r.resultado.titulo} · {r.modo==='todos'?'E':'OU'}</p>{r.condicoes.map((c,i)=>{const campo=visualizacao.configuracaoClassificador?.entradas.find(e=>e.chave===c.campo);return <p key={i} className="text-xs">{campo?.titulo??c.campo} · {c.operador.replace(/_/g,' ')} · {campo?.tipo==='opcao'?campo.opcoes.find(o=>o.valor===c.valor)?.titulo??String(c.valor):typeof c.valor==='boolean'?(c.valor?'Sim':'Não'):String(c.valor)}</p>})}<p>{r.resultado.interpretacao}</p><p className="text-xs">Sinalização: {r.resultado.sinalizacao} · NHBs: {obterNomes(r.resultado.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>)}</div>
             <p className="text-xs text-muted-foreground">Sem correspondência: {visualizacao.configuracaoClassificador.semCorrespondencia}</p>

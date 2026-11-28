@@ -1,3 +1,4 @@
+import { validarTabela, nhbsTabela } from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { validarClassificador, nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
 import { validarConfiguracaoFormula } from '@/domain/instrumentosClinicos/formulaNumericaTemporal';
 import type {
@@ -86,11 +87,11 @@ function urlHTTPSValida(valor: string): boolean {
 }
 export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): string[] {
   const erros: string[] = [];
-  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias','criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
+  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias','criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas','tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
   if (!d.titulo.trim() || d.titulo.length > 180) erros.push('Informe um nome de até 180 caracteres.');
   if (!d.descricao.trim() || d.descricao.length > 1500) erros.push('Informe a finalidade do instrumento (até 1.500 caracteres).');
   if (d.sigla.length > 35 || d.instrucoes.length > 2500) erros.push('Sigla ou instruções excedem o limite.');
-  if (!['questionario_pontuado','formula_numerica','classificador_criterios'].includes(d.tipoMotor)) erros.push('Tipo de instrumento ainda não implementado.');
+  if (!['questionario_pontuado','formula_numerica','classificador_criterios','tabela_referencia'].includes(d.tipoMotor)) erros.push('Tipo de instrumento ainda não implementado.');
   if (d.protocoloIds.length > 20 || new Set(d.protocoloIds).size !== d.protocoloIds.length) erros.push('Revise os protocolos vinculados.');
   if (publicar && !d.protocoloIds.length) erros.push('Vincule pelo menos um protocolo.');
   if (d.fontes.length > 20) erros.push('O limite é de 20 fontes.');
@@ -102,6 +103,13 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   });
   if (!dataISOValida(d.ultimaRevisaoCientifica) || !dataISOValida(d.proximaRevisaoCientifica))
     erros.push('Datas de revisão devem ser datas válidas.');
+  if(d.tipoMotor==='tabela_referencia'){
+    if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined||d.configuracaoClassificador!==undefined) erros.push('Tabela não aceita configuração de outro motor.');
+    if(d.modeloOrigemId&&!d.modeloOrigemId.startsWith('tabela_')) erros.push('Modelo incompatível com tabela.');
+    erros.push(...validarTabela(d.configuracaoTabela));
+    return [...new Set(erros)];
+  }
+  if(d.configuracaoTabela!==undefined||d.modeloOrigemId?.startsWith('tabela_')) erros.push('Configuração de tabela incompatível.');
   if(d.tipoMotor==='classificador_criterios'){
     if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined) erros.push('Classificador não aceita perguntas pontuadas nem fórmulas.');
     if(d.modeloOrigemId&&!d.modeloOrigemId.startsWith('criterios_')) erros.push('Modelo incompatível com classificador.');
@@ -181,7 +189,7 @@ export function filtrarInstrumentos(
   return todos.filter(item => {
     if (busca && !normalizar(`${item.titulo} ${item.sigla} ${item.descricao}`).includes(busca)) return false;
     if (filtros.protocoloId && !item.protocoloIds.includes(filtros.protocoloId)) return false;
-    if (filtros.nhbId && ![...item.faixas.flatMap(f=>f.nhbIds),...(item.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(item.configuracaoClassificador)].includes(filtros.nhbId)) return false;
+    if (filtros.nhbId && ![...item.faixas.flatMap(f=>f.nhbIds),...(item.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(item.configuracaoClassificador),...nhbsTabela(item.configuracaoTabela)].includes(filtros.nhbId)) return false;
     if (filtros.estado && item.estado !== filtros.estado) return false;
     if (filtros.revisao && revisarSituacao(item.proximaRevisaoCientifica) !== filtros.revisao) return false;
     return true;

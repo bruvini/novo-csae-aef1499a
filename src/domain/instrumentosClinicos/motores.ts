@@ -31,8 +31,8 @@ export const CATALOGO_MOTORES = [
     id: 'tabela_referencia',
     titulo: 'Tabela de referência clínica',
     descricao: 'Consulta parâmetros por variáveis e intervalos, com procedência e versão da tabela.',
-    exemplos: ['Valores clínicos por idade e sexo', 'Risco cardiovascular quando aplicável'],
-    estado: 'planejado',
+    exemplos: ['Frequências respiratória e cardíaca pediátricas', 'Hemoglobina por idade', 'Glicemia capilar por contexto'],
+    estado: 'disponivel',
   },
   {
     id: 'curva_percentil',
