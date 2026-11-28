@@ -18,6 +18,7 @@ import EditorTabelaReferencia from './EditorTabelaReferencia';
 import EditorCurvaOMS from './EditorCurvaOMS';
 import EditorModeloGuiado from './EditorModeloGuiado';
 import ImagemApoioInstrumento from './ImagemApoioInstrumento';
+import {converterComplementarNativo,podeConverterComplementar,motorComplementarNativo} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
 import {imagemApoio} from '@/utils/imagemInstrumento';
 import {modelosGuiadosDisponiveis,montarModeloGuiado,nhbsGuiado,podeAtualizarGuiado,atualizarModeloGuiado} from '@/domain/instrumentosClinicos/modelosGuiados';
 import {modelosCurvaDisponiveis,montarModeloCurva} from '@/domain/instrumentosClinicos/modelosCurvaOMS';
@@ -222,7 +223,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Modelos clínicos complementares</p><Badge variant="secondary">{modelosGuiados.length} por cadastrar</Badge></div>
             <p className="text-xs text-muted-foreground">Métodos guiados dos motores existentes, com lógica científica versionada: cardiovascular, função renal, dor, Glasgow, feridas, queimaduras, puericultura, gestação e saúde mental. HEARTS/PREVENT v2 calculam localmente; revise população e fontes.</p>
-            {modelosGuiados.length>0?<Select value={modelosGuiados.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloGuiado(id,protocolos))}><SelectTrigger aria-label="Escolher modelo clínico complementar"><SelectValue placeholder="Selecionar modelo clínico complementar"/></SelectTrigger><SelectContent>{modelosGuiados.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volumes.join(', ')}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos complementares já constam do catálogo.</p>}
+            {modelosGuiados.length>0?<Select value={modelosGuiados.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(converterComplementarNativo(montarModeloGuiado(id,protocolos)))}><SelectTrigger aria-label="Escolher modelo clínico complementar"><SelectValue placeholder="Selecionar modelo clínico complementar"/></SelectTrigger><SelectContent>{modelosGuiados.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volumes.join(', ')}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos complementares já constam do catálogo.</p>}
             {dados.configuracaoGuiada&&<p className="text-xs font-medium">Modelo selecionado: {dados.titulo}. Revise as fontes, NHBs e teste casos fictícios antes de publicar.</p>}
           </section>}
           <section className="space-y-3">
@@ -276,6 +277,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
 
           {edicao&&dados.tipoMotor==='tabela_referencia'&&['tabela_fr_pediatrica','tabela_anemia_infantil'].includes(dados.modeloOrigemId??'')&&!dados.configuracaoTabela?.idadeAutomatica&&<div className="rounded border border-teal-200 bg-teal-50 p-3 space-y-2"><p className="font-semibold text-sm">Modelo científico atualizado disponível</p><p className="text-xs">Carregar a atualização neste rascunho substitui as faixas, a interpretação e os vínculos NHB do modelo. Revise as sugestões, fontes e datas antes de publicar. A versão anterior permanece preservada.</p><Button type="button" variant="outline" onClick={()=>{if(window.confirm('Substituir a configuração e revisar novamente as NHBs neste rascunho?'))setDados(atualizarModeloTabela(dados));}}>Carregar atualização do modelo</Button></div>}
           {podeAtualizarGuiado(dados.configuracaoGuiada)&&<div className="rounded border border-indigo-200 bg-indigo-50 p-3 space-y-2"><p className="font-semibold text-sm">Atualização do método clínico disponível</p><p className="text-xs">Carregar a versão 2 preserva NHBs e protocolos; atualiza título, fontes, parâmetros e simulador. Revise antes de publicar.</p><Button type="button" variant="outline" onClick={()=>setDados(atualizarModeloGuiado(dados))}>Carregar atualização do modelo</Button></div>}
+          {podeConverterComplementar(dados)&&<div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2"><p className="font-semibold text-sm">Editor parametrizável disponível</p><p className="text-xs">Converter este rascunho para o motor original. Preserva título, fontes, protocolos, imagem e NHBs; confira as novas perguntas, regras e faixas antes de publicar.</p><Button type="button" variant="outline" onClick={()=>setDados(converterComplementarNativo(dados))}>Carregar modelo parametrizável</Button></div>}
           <ImagemApoioInstrumento url={imagemApoio(dados)}/>
           {dados.configuracaoGuiada?<EditorModeloGuiado config={dados.configuracaoGuiada} motor={dados.tipoMotor} onChange={v=>atualizar('configuracaoGuiada',v)} nhbs={nhbs}/>:dados.tipoMotor==='questionario_pontuado'?<>
           <section className="space-y-3">
@@ -343,7 +345,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           <PainelTeste instrumento={dados} nhbs={nhbs}/>
           </>:dados.configuracaoFormula?
             <EditorFormulaNumerica config={dados.configuracaoFormula}
-              modelo={dados.modeloOrigemId}
+              modelo={motorComplementarNativo(dados.modeloOrigemId)==='formula_numerica'?undefined:dados.modeloOrigemId}
               nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
             :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:dados.configuracaoTabela?<EditorTabelaReferencia config={dados.configuracaoTabela} onChange={v=>atualizar('configuracaoTabela',v)} nhbs={nhbs}/>:dados.configuracaoCurva?<EditorCurvaOMS config={dados.configuracaoCurva} onChange={v=>atualizar('configuracaoCurva',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}

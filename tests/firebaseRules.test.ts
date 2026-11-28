@@ -1,4 +1,4 @@
-import { after, before, beforeEach, test } from 'node:test';
+import { deleteField, after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -1382,4 +1382,17 @@ test('publicação atômica: criação direta e edição/publicação de rascunh
  await assertFails(updateDoc(b,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_push',nhbIds:[]}}));
  await assertSucceeds(updateDoc(b,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),titulo:'Revisado',configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_glasgow_adulto',nhbIds:['nhb1']}}));
  await assertFails(updateDoc(b,{titulo:'Não alterar',atualizadoEm:serverTimestamp()}));
+});
+
+test('migração de escala guiada em nova versão com imagem, sem modificar publicação anterior',async()=>{
+ const uid='gestor-migracao-guiada';await seedProfile(uid,'Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ const db=environment.authenticatedContext(uid).firestore(),id='migracao-fps',orig=doc(db,'instrumentosClinicos',id),nova=doc(db,'instrumentosClinicos',id+'_v2');
+ const base={titulo:'FPS-R',sigla:'FPS-R',descricao:'Teste',instrucoes:'',tipoMotor:'questionario_pontuado',modeloOrigemId:'guiado_faces_dor',configuracaoGuiada:{versaoEsquema:1,metodo:'guiado_faces_dor',nhbIds:['n']},protocoloIds:['p'],fontes:[{id:'f',tipo:'protocolo',titulo:'Teste',url:'',anoOuVersao:'',observacoes:''}],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',serieId:id,versao:1,origemVersaoId:'',estado:'rascunho',criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:'Gestor',atualizadoPorUid:uid,atualizadoPorNome:'Gestor'};
+ await assertSucceeds(setDoc(orig,{...base,estado:'publicado',publicadoEm:serverTimestamp()}));
+ await assertSucceeds(setDoc(nova,{...base,versao:2,origemVersaoId:id}));
+ const perguntas=[{id:'q',codigo:'DOR',texto:'Dor',obrigatoria:true,alternativas:[{id:'a',texto:'0',pontos:0},{id:'b',texto:'10',pontos:10}]}];
+ const faixas=[{id:'f1',minimo:0,maximo:0,titulo:'Sem dor',significado:'Sem relato',sinalizacao:'sem_alerta',nhbIds:[]},{id:'f2',minimo:1,maximo:10,titulo:'Dor',significado:'Reavaliar',sinalizacao:'atencao',nhbIds:['n']}];
+ await assertFails(updateDoc(nova,{imagemApoioUrl:'http://example.org/a.png',atualizadoEm:serverTimestamp()}));
+ await assertSucceeds(updateDoc(nova,{configuracaoGuiada:deleteField(),perguntas,faixas,imagemApoioUrl:'https://example.org/a.png',estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+ await assertFails(updateDoc(orig,{imagemApoioUrl:'https://example.org/a.png',atualizadoEm:serverTimestamp()}));
 });

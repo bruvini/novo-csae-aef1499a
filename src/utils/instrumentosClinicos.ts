@@ -1,3 +1,4 @@
+import {motorComplementarNativo} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
 import {urlImagemApoioValida} from './imagemInstrumento';
 import { validarGuiado, modeloGuiado, nhbsGuiado } from '@/domain/instrumentosClinicos/modelosGuiados';
 import { validarCurva, nhbsCurva } from '@/domain/instrumentosClinicos/curvasOMS';
@@ -107,7 +108,7 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   });
   if (!dataISOValida(d.ultimaRevisaoCientifica) || !dataISOValida(d.proximaRevisaoCientifica))
     erros.push('Datas de revisão devem ser datas válidas.');
-  if(d.configuracaoGuiada!==undefined || modeloGuiado(d.modeloOrigemId)){
+  if(d.configuracaoGuiada!==undefined || (modeloGuiado(d.modeloOrigemId)&&motorComplementarNativo(d.modeloOrigemId)!==d.tipoMotor)){
     if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined||d.configuracaoClassificador!==undefined||d.configuracaoTabela!==undefined||d.configuracaoCurva!==undefined) erros.push('Método guiado não aceita configuração de outro motor.');
     erros.push(...validarGuiado(d.configuracaoGuiada,d.modeloOrigemId,d.tipoMotor));
     if(publicar&&d.configuracaoGuiada?.versaoEsquema===1&&['guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald'].includes(d.configuracaoGuiada.metodo))erros.push('Carregue a atualização v2 do método antes de publicar.');
@@ -129,7 +130,7 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   if(d.configuracaoTabela!==undefined||d.modeloOrigemId?.startsWith('tabela_')) erros.push('Configuração de tabela incompatível.');
   if(d.tipoMotor==='classificador_criterios'){
     if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined) erros.push('Classificador não aceita perguntas pontuadas nem fórmulas.');
-    if(d.modeloOrigemId&&!d.modeloOrigemId.startsWith('criterios_')) erros.push('Modelo incompatível com classificador.');
+    if(d.modeloOrigemId&&!d.modeloOrigemId.startsWith('criterios_')&&motorComplementarNativo(d.modeloOrigemId)!=='classificador_criterios') erros.push('Modelo incompatível com classificador.');
     erros.push(...validarClassificador(d.configuracaoClassificador));
     return [...new Set(erros)];
   }

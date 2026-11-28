@@ -1,6 +1,6 @@
 import {
   collection, doc, getDocs, getDocsFromServer, getDocFromServer, runTransaction, serverTimestamp,
-  setDoc, updateDoc,
+  setDoc, updateDoc, deleteField,
 } from 'firebase/firestore';
 import { db } from '@/services/firebase';
 import type { InstrumentoDefinicao, InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
@@ -82,7 +82,7 @@ export async function atualizarRascunho(
   if (registro.estado !== 'rascunho') throw new Error('Versões publicadas são imutáveis.');
   checarDefinicao(dados, false);
   await updateDoc(doc(db, 'instrumentosClinicos', registro.id), {
-    ...dadosSerializaveis(dados), atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
+    ...dadosSerializaveis(dados), ...(registro.configuracaoGuiada&&!dados.configuracaoGuiada?{configuracaoGuiada:deleteField()}:{}), atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
   });
 }
 export async function publicarInstrumento(id: string, uid: string, nome: string): Promise<void> {
@@ -183,7 +183,7 @@ export async function salvarEPublicarInstrumento(registro:InstrumentoRegistro|nu
   if(registro){
    if(!snap.exists()||snap.data().estado!=='rascunho')throw Error('O rascunho não está mais disponível para edição. Recarregue o catálogo.');
    if(snap.data().tipoMotor!==dados.tipoMotor||snap.data().modeloOrigemId!==dados.modeloOrigemId)throw Error('O método de origem não pode ser trocado.');
-   tx.update(ref,publicacao);
+   tx.update(ref,{...publicacao,...(snap.data().configuracaoGuiada&&!dados.configuracaoGuiada?{configuracaoGuiada:deleteField()}: {})});
   }else{
    if(snap.exists())throw Error('Este modelo já foi cadastrado. Abra o registro existente.');
    tx.set(ref,{...publicacao,serieId:ref.id,versao:1,origemVersaoId:'',criadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:nome});
