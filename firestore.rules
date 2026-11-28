@@ -627,53 +627,89 @@ service cloud.firestore {
         && c.regras is list && c.regras.size() > 0 && c.regras.size() <= 30
         && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0;
     }
+    // O mesmo conjunto de modelos permitido, com seleção exclusiva por motor.
+    function validModeloInstrumento(tipo, modelo, data) {
+      return tipo == 'tabela_referencia'
+        ? modelo in ['tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar']
+        : tipo == 'classificador_criterios'
+          ? modelo in ['criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas']
+          : modelo in ['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias']
+            && (modelo != 'ig_dum' || (tipo == 'formula_numerica'
+              && data.configuracaoFormula.parametros.size() == 1
+              && data.configuracaoFormula.parametros[0].valor == 280
+              && data.configuracaoFormula.saidas.size() == 2));
+    }
+    // Mesma política de canManageContent, com leitura única do perfil por avaliação.
+    function perfilGerenciaInstrumentos(p) {
+      return p.statusAcesso in ['Aprovado','Liberado']
+        && (p.get('ehAdmin',false) == true
+          || (p.get('gestorConteudos',false) == true
+            && p.get('paginasPermitidas',[]) is list
+            && 'GestaoConteudos' in p.get('paginasPermitidas',[])));
+    }
+    function canManageInstrumentos() {
+      return hasProfile() && perfilGerenciaInstrumentos(profile());
+    }
+    function validConfiguracaoTabela(c) {
+      let m = c.medida;
+      let k = c.keys();
+      return c is map
+        && k.hasAll(['versaoEsquema','dimensoes','medida','linhas','semCorrespondencia'])
+        && k.hasOnly(['versaoEsquema','dimensoes','medida','linhas','semCorrespondencia'])
+        && c.versaoEsquema == 1
+        && c.dimensoes is list && c.dimensoes.size() > 0 && c.dimensoes.size() <= 5
+        && c.linhas is list && c.linhas.size() > 0 && c.linhas.size() <= 40
+        && m is map && m.keys().hasOnly(['titulo','unidade','casasDecimais','minimo','maximo'])
+        && boundedString(m.titulo,1500) && boundedString(m.unidade,40)
+        && m.casasDecimais is int && m.casasDecimais >= 0 && m.casasDecimais <= 3
+        && m.minimo is number && m.maximo is number && m.minimo < m.maximo
+        && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0;
+    }
     function validInstrumentoClinico(data) {
+      let k = data.keys();
+      let tipo = data.tipoMotor;
       return data is map
-        && data.keys().hasAll([
+        && k.hasAll([
           'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor', 'protocoloIds',
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'criadoPorUid', 'criadoPorNome',
           'atualizadoPorUid', 'atualizadoPorNome'
         ])
-        && data.keys().hasOnly([
+        && k.hasOnly([
           'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor', 'protocoloIds',
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
-          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador',
+          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela',
           'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
-        && (!('modeloOrigemId' in data)
-          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum', 'ig_usg', 'ig_comparar', 'imc_adulto', 'rce_adulto', 'pam_estimada', 'intervalo_dias', 'criterios_desidratacao_infantil', 'criterios_pe_diabetico', 'criterios_diarreia_duracao', 'criterios_dengue_alertas'])
         && boundedString(data.titulo, 180) && data.titulo.size() > 0
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
         && boundedString(data.instrucoes, 2500)
-        && data.tipoMotor in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios']
+        && tipo in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios','tabela_referencia']
         && data.protocoloIds is list && data.protocoloIds.size() <= 20
         && data.fontes is list && data.fontes.size() <= 20
         && data.perguntas is list && data.perguntas.size() <= 50
         && data.faixas is list && data.faixas.size() <= 20
         && (
-          (data.tipoMotor == 'questionario_pontuado'
-            && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data)
+          (tipo == 'questionario_pontuado'
+            && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data) && !('configuracaoTabela' in data)
             && data.perguntas.size() > 0)
-          || (data.tipoMotor == 'formula_numerica'
-            && 'configuracaoFormula' in data && !('configuracaoClassificador' in data)
+          || (tipo == 'formula_numerica'
+            && 'configuracaoFormula' in data && !('configuracaoClassificador' in data) && !('configuracaoTabela' in data)
             && validConfiguracaoFormula(data.configuracaoFormula)
             && data.perguntas.size() == 0 && data.faixas.size() == 0)
-          || (data.tipoMotor == 'classificador_criterios' && !('configuracaoFormula' in data)
+          || (tipo == 'classificador_criterios' && !('configuracaoFormula' in data) && !('configuracaoTabela' in data)
             && 'configuracaoClassificador' in data && validConfiguracaoClassificador(data.configuracaoClassificador)
             && data.perguntas.size() == 0 && data.faixas.size() == 0)
+          || (tipo == 'tabela_referencia' && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data)
+            && 'configuracaoTabela' in data && validConfiguracaoTabela(data.configuracaoTabela)
+            && data.perguntas.size() == 0 && data.faixas.size() == 0)
         )
-        && (!('modeloOrigemId' in data) || ((data.tipoMotor == 'classificador_criterios') == (data.modeloOrigemId in ['criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas'])))
-        && (!('modeloOrigemId' in data) || data.modeloOrigemId != 'ig_dum'
-          || (data.tipoMotor == 'formula_numerica'
-              && data.configuracaoFormula.parametros.size() == 1
-              && data.configuracaoFormula.parametros[0].valor == 280
-              && data.configuracaoFormula.saidas.size() == 2))
+        && (!('modeloOrigemId' in data) || validModeloInstrumento(tipo,data.modeloOrigemId,data))
         && boundedString(data.ultimaRevisaoCientifica, 10)
         && boundedString(data.proximaRevisaoCientifica, 10)
         && boundedString(data.serieId, 128) && data.serieId.size() > 0
@@ -697,7 +733,7 @@ service cloud.firestore {
       return data.estado == 'publicado'
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
-        && (data.tipoMotor in ['formula_numerica','classificador_criterios'] || data.faixas.size() > 0)
+        && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia'] || data.faixas.size() > 0)
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;
     }
@@ -715,8 +751,8 @@ service cloud.firestore {
     }
 
     match /instrumentosClinicos/{instrumentoId} {
-      allow get, list: if canManageContent();
-      allow create: if canManageContent()
+      allow get, list: if canManageInstrumentos();
+      allow create: if canManageInstrumentos()
         && validInstrumentoClinico(request.resource.data)
         && request.resource.data.estado == 'rascunho'
         && !('publicadoEm' in request.resource.data)
@@ -728,7 +764,7 @@ service cloud.firestore {
       // As listas de chaves alteráveis preservam integralmente a definição nas transições.
       // Revalidar o documento completo somente ao editar rascunho: evita o limite de 1000
       // expressões do Firestore sem remover autorização ou a imutabilidade de conteúdo.
-      allow update: if canManageContent()
+      allow update: if canManageInstrumentos()
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.atualizadoPorUid == request.auth.uid
         && boundedString(request.resource.data.atualizadoPorNome, 180)
@@ -737,11 +773,11 @@ service cloud.firestore {
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
-              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador',
+              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ])
-            && (!(resource.data.tipoMotor == 'classificador_criterios' || request.resource.data.tipoMotor == 'classificador_criterios') || request.resource.data.tipoMotor == resource.data.tipoMotor)
+            && request.resource.data.tipoMotor == resource.data.tipoMotor
             && validInstrumentoClinico(request.resource.data))
           || (resource.data.estado == 'rascunho' && validInstrumentoPublicado(request.resource.data)
             && request.resource.data.publicadoEm == request.time
@@ -768,7 +804,7 @@ service cloud.firestore {
             ]))
         );
       // Exclusão física apenas de rascunhos; versões publicadas ficam arquivadas.
-      allow delete: if canManageContent() && resource.data.estado == 'rascunho';
+      allow delete: if canManageInstrumentos() && resource.data.estado == 'rascunho';
     }
 
     match /{catalog}/{documentId} {

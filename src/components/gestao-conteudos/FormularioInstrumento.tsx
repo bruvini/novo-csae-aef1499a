@@ -14,6 +14,9 @@ import { definicaoFormulaEmBranco } from '@/domain/instrumentosClinicos/modeloId
 import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFormula } from '@/domain/instrumentosClinicos/modelosFormulaClinica';
 import EditorFormulaNumerica from './EditorFormulaNumerica';
 import EditorClassificador from './EditorClassificador';
+import EditorTabelaReferencia from './EditorTabelaReferencia';
+import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
+import {nhbsTabela} from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarModeloClassificador, type IdModeloClassificador } from '@/domain/instrumentosClinicos/modelosClassificador';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
 import { informacoesMotor } from '@/domain/instrumentosClinicos/motores';
@@ -37,6 +40,7 @@ function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
     tipoMotor: reg.tipoMotor,
     ...(reg.configuracaoFormula ? {configuracaoFormula:structuredClone(reg.configuracaoFormula)} : {}),
     ...(reg.configuracaoClassificador ? {configuracaoClassificador:structuredClone(reg.configuracaoClassificador)} : {}),
+    ...(reg.configuracaoTabela ? {configuracaoTabela:structuredClone(reg.configuracaoTabela)} : {}),
     protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
     perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
     faixas: reg.faixas.map(f => ({ ...f, nhbIds: [...f.nhbIds] })),
@@ -96,6 +100,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const disponiveis = useMemo(() => modelosDisponiveis(registros), [registros]);
   const modelosNumericos=useMemo(()=>modelosFormulaDisponiveis(registros),[registros]);
   const modelosCriterios=useMemo(()=>modelosClassificadorDisponiveis(registros),[registros]);
+  const modelosTabelas=useMemo(()=>modelosTabelaDisponiveis(registros),[registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -106,7 +111,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId))) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -116,7 +121,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
     if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
         dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) ||
-        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id))) {
+        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id)) || nhbsTabela(dados.configuracaoTabela).some(id=>!nhbs.some(n=>n.id===id))) {
       toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
     }
     setOcupado(true);
@@ -139,7 +144,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
         <DialogHeader className="shrink-0 px-6 pt-6 pb-3">
           <DialogTitle>{edicao?'Editar instrumento (rascunho)':'Cadastrar instrumento clínico'}</DialogTitle>
           <DialogDescription>
-            Gestão de Conteúdos · Questionários, fórmulas e classificação por critérios. A aplicação durante consultas será integrada em etapa posterior.
+            Gestão de Conteúdos · Questionários, fórmulas, classificadores e tabelas de referência. A aplicação durante consultas será integrada em etapa posterior.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6" data-instrumento-scroll>
@@ -194,6 +199,13 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             {modelosCriterios.length>0?<Select value={modelosCriterios.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloClassificador(id as IdModeloClassificador,protocolos))}><SelectTrigger aria-label="Escolher modelo de critérios"><SelectValue placeholder="Selecionar modelo de classificação"/></SelectTrigger><SelectContent>{modelosCriterios.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
             <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoClassificadorVazio())}>Novo classificador em branco</Button>
             {dados.tipoMotor==='classificador_criterios'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira critérios, fontes e simule antes de publicar.</p>}
+          </section>}
+          {!edicao&&<section className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Tabela de referência clínica</p><Badge variant="secondary">{modelosTabelas.length} modelo(s) por cadastrar</Badge></div>
+            <p className="text-xs text-muted-foreground">Consulte uma referência por contexto e valor medido. Cada linha tem suas próprias faixas e limites. Revise as fontes antes de publicar.</p>
+            {modelosTabelas.length>0?<Select value={modelosTabelas.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloTabela(id as IdModeloTabela,protocolos))}><SelectTrigger aria-label="Escolher modelo de tabela"><SelectValue placeholder="Selecionar tabela de referência"/></SelectTrigger><SelectContent>{modelosTabelas.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
+            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoTabelaVazia())}>Nova tabela em branco</Button>
+            {dados.tipoMotor==='tabela_referencia'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira a população, limites e fontes.</p>}
           </section>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
@@ -312,7 +324,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               modelo={dados.modeloOrigemId}
               nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
-            :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}
+            :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:dados.configuracaoTabela?<EditorTabelaReferencia config={dados.configuracaoTabela} onChange={v=>atualizar('configuracaoTabela',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}
 
           </div>
         </div>

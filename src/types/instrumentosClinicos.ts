@@ -2,7 +2,8 @@ import type { Timestamp } from 'firebase/firestore';
 import type { ConfiguracaoFormulaClinica } from '@/domain/instrumentosClinicos/motores';
 
 import type { ConfiguracaoClassificador } from '@/domain/instrumentosClinicos/classificador';
-export type TipoInstrumentoClinico = 'questionario_pontuado' | 'formula_numerica' | 'classificador_criterios';
+import type { ConfiguracaoTabela } from '@/domain/instrumentosClinicos/tabelaReferencia';
+export type TipoInstrumentoClinico = 'questionario_pontuado' | 'formula_numerica' | 'classificador_criterios' | 'tabela_referencia';
 export type StatusInstrumento = 'rascunho' | 'publicado' | 'arquivado';
 export type TipoFonte = 'protocolo' | 'diretriz' | 'associacao' | 'artigo' | 'site_institucional' | 'outro';
 export type SinalizacaoFaixa = 'sem_alerta' | 'atencao';
@@ -44,6 +45,7 @@ export interface InstrumentoDefinicao {
   /** Presente somente quando tipoMotor == formula_numerica. */
   configuracaoFormula?: ConfiguracaoFormulaClinica;
   configuracaoClassificador?: ConfiguracaoClassificador;
+  configuracaoTabela?: ConfiguracaoTabela;
   protocoloIds: string[];
   fontes: FonteCientifica[];
   perguntas: PerguntaInstrumento[];
