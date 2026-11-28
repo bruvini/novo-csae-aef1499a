@@ -1397,3 +1397,21 @@ test('migração de escala guiada em nova versão com imagem, sem modificar publ
  await assertSucceeds(updateDoc(nova,{configuracaoGuiada:deleteField(),perguntas,faixas,imagemApoioUrl:'https://example.org/a.png',estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
  await assertFails(updateDoc(orig,{imagemApoioUrl:'https://example.org/a.png',atualizadoEm:serverTimestamp()}));
 });
+
+import {MODELOS_GUIADOS,montarModeloGuiado} from '../src/domain/instrumentosClinicos/modelosGuiados';
+import {converterComplementarNativo} from '../src/domain/instrumentosClinicos/modelosComplementaresNativos';
+test('17 modelos: persistência de rascunho parametrizável preserva versão publicada',async()=>{
+ const uid='gestor-17-modelos';await seedProfile(uid,'Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ const db=environment.authenticatedContext(uid).firestore();
+ for(const m of MODELOS_GUIADOS){
+  const origem=montarModeloGuiado(m.id);origem.protocoloIds=['p'];origem.configuracaoGuiada!.nhbIds=['n'];
+  const nova=converterComplementarNativo(origem);assert.equal(nova.configuracaoGuiada,undefined,m.id);
+  const id='mig_'+m.id,ref=doc(db,'instrumentosClinicos',id),rascunho=doc(db,'instrumentosClinicos',id+'_v2');
+  const metadados={serieId:id,criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:'Gestor',atualizadoPorUid:uid,atualizadoPorNome:'Gestor'};
+  const limpa=(v:unknown)=>JSON.parse(JSON.stringify(v));
+  await assertSucceeds(setDoc(ref,{...limpa(origem),...metadados,versao:1,origemVersaoId:'',estado:'publicado',publicadoEm:serverTimestamp()}));
+  await assertSucceeds(setDoc(rascunho,{...limpa(nova),...metadados,versao:2,origemVersaoId:id,estado:'rascunho'}));
+  const antes=(await getDoc(ref)).data(),depois=(await getDoc(rascunho)).data();
+  assert.equal(antes?.estado,'publicado');assert.ok(antes?.configuracaoGuiada);assert.equal(depois?.estado,'rascunho');assert.equal(depois?.configuracaoGuiada,undefined);assert.deepEqual(depois?.protocoloIds,['p']);
+ }
+});
