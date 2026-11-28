@@ -145,3 +145,7 @@ export function calcularPrevent(e:EntradaPrevent){
  const cvd=risco(coefs[e.sexo].cvd),ascvd=risco(coefs[e.sexo].ascvd);
  return {cvd,ascvd,faixa:ascvd<3?'Baixo (<3%)':ascvd<5?'Limítrofe (3 a <5%)':ascvd<10?'Intermediário (5 a <10%)':'Alto (≥10%)'};
 }
+
+/** Cópias das tabelas e coeficientes existentes, para edição/versionamento no cadastro. */
+export const matrizesHeartsParaModelo=()=>tabelas.map(t=>t.flat());
+export const coeficientesPreventParaModelo=()=>({f:{cvd:[...coefs.f.cvd],ascvd:[...coefs.f.ascvd]},m:{cvd:[...coefs.m.cvd],ascvd:[...coefs.m.ascvd]}});

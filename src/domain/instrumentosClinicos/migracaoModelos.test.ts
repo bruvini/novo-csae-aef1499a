@@ -23,11 +23,10 @@ test('conflito após prévia impede gravação; parâmetros personalizados não 
  const p=registro('evn','guiado_evn_dor'),[i]=planejarMigracaoModelos([p]);assert.throws(()=>confirmarMigracao(i,p,draft(p)));assert.throws(()=>confirmarMigracao(i,{...p,titulo:'Alterado'},null));assert.throws(()=>confirmarMigracao(i,{...p,estado:'arquivado'},null));
  const c={...p,configuracaoGuiada:{...p.configuracaoGuiada!,rotulosEntradas:[{id:'dor',titulo:'Meu texto'}]}};assert.equal(planejarMigracaoModelos([c])[0].acao,'manual');
 });
-test('apenas v1 cardiovascular é elegível; NHBs e protocolos permanecem',()=>{
- const p=registro('hearts','guiado_hearts_externo');assert.equal(planejarMigracaoModelos([p]).length,0);
+test('HEARTS v1 e v2 são convertidos diretamente; NHBs e protocolos permanecem',()=>{
+ const p=registro('hearts','guiado_hearts_externo');assert.equal(planejarMigracaoModelos([p])[0].tipo,'nativo');
  const v1={...p,configuracaoGuiada:{versaoEsquema:1 as const,metodo:'guiado_hearts_externo',nhbIds:['n']}};
- const [i]=planejarMigracaoModelos([v1]);assert.equal(i.tipo,'cardiovascular_v2');assert.equal(i.definicao?.configuracaoGuiada?.versaoEsquema,2);assert.deepEqual(i.definicao?.configuracaoGuiada?.nhbIds,['n']);
- assert.equal(planejarMigracaoModelos([registro('gcs','guiado_glasgow_adulto')])[0].tipo,'nativo');
+ const [i]=planejarMigracaoModelos([v1]);assert.equal(i.tipo,'nativo');assert.ok(i.definicao?.configuracaoFormula);assert.equal(i.definicao?.configuracaoGuiada,undefined);assert.ok(i.definicao?.configuracaoFormula?.interpretacoes?.some(f=>f.nhbIds.includes('n')));
 });
 
 import {executarFormula} from './formulaNumericaTemporal';
@@ -87,3 +86,13 @@ test('PNAR e saúde mental individualizados: múltiplas ações, parcial sem nor
  const r=executarClassificador(sc,{intencao:'sim',rede:'nao',profissional:'nao'});assert.equal(r.estado,'classificado');if(r.estado==='classificado'){assert.match(r.resultado.titulo,/segurança e avaliação imediata/);assert.ok((r.resultadosCorrespondentes?.length??0)>=3);}
  assert.equal(executarClassificador(sc,{}).estado,'sem_classificacao');
 });
+
+import {MODELOS_GUIADOS,calcularFraminghamATPIII} from './modelosGuiados';
+import {calcularHearts,calcularPrevent} from './riscoCardiovascular';
+test('todos os 17 modelos têm conversão nativa válida',()=>{const itens=planejarMigracaoModelos(MODELOS_GUIADOS.map(m=>registro(m.id,m.id)));assert.equal(itens.length,17);for(const i of itens){assert.equal(i.acao,'criar',i.titulo+': '+i.motivo);assert.equal(i.definicao?.configuracaoGuiada,undefined);}});
+test('Framingham: triagem, pontos e faixas reproduzem implementação anterior',()=>{const c=planejarMigracaoModelos([registro('fr','guiado_framingham_atpiii')])[0].definicao!.configuracaoFormula!;const alto=executarFormula(c,{alto:'sim'});assert.ok(alto.ok);if(alto.ok){assert.equal(alto.resultados.length,0);assert.ok(alto.avisos?.some(a=>a.includes('Alto risco')));}
+ for(const sexo of ['m','f'])for(const idade of [20,34,35,40,49,50,59,60,65,66,70,79]){const e={alto:'nao',sexo,idade:String(idade),ct:'220',hdl:'45',pas:'145',tabaco:'sim',has:'sim',obesidade:'nao',sedentarismo:'nao',familia:'nao',tratada:'sim'};const ant=calcularFraminghamATPIII({sexo,idade,ct:220,hdl:45,pas:145,tabagismo:true,tratada:true})!;const res=executarFormula(c,e);assert.ok(res.ok);if(res.ok){const p=res.resultados.find(s=>s.chave==='pontos_'+sexo)!;assert.equal(p.valor,ant.pontos);assert.ok(p.interpretacao?.titulo.includes(ant.risco));}}
+ const e={alto:'nao',sexo:'f',idade:'40',ct:'200',hdl:'50',pas:'120',tabaco:'nao',has:'sim',obesidade:'nao',sedentarismo:'nao',familia:'nao',tratada:'nao'};const res=executarFormula(c,e);assert.ok(res.ok);if(res.ok){assert.equal(res.resultados.length,1);assert.equal(res.resultados[0].valor,1);}
+});
+test('HEARTS: confronto com tabela existente para todas as 2100 células',()=>{const c=planejarMigracaoModelos([registro('h','guiado_hearts_externo')])[0].definicao!.configuracaoFormula!;for(const metodo of ['laboratorial','nao_laboratorial'] as const)for(const diabetes of metodo==='laboratorial'?[false,true]:[false])for(const idade of [40,45,50,55,60,65,70])for(const pas of [110,120,140,160,180])for(const sexo of ['m','f'] as const)for(const tabagismo of [false,true])for(const x of metodo==='laboratorial'?[120,170,210,250,300]:[19,22,27,32,37]){const e={metodo,diabetes,idade,pas,sexo,tabagismo,...(metodo==='laboratorial'?{ct:x}:{imc:x})};const ant=calcularHearts(e)!;const res=executarFormula(c,{elegivel:'sim',metodo,idade:String(idade),pas:String(pas),sexo,tabaco:tabagismo?'sim':'nao',diabetes:diabetes?'sim':'nao',...(metodo==='laboratorial'?{ct:String(x)}:{imc:String(x)})});assert.ok(res.ok);if(res.ok)assert.equal(res.resultados[0].valor,ant.risco);}});
+test('PREVENT: regressão declarativa equivalente aos coeficientes de referência existentes',()=>{const c=planejarMigracaoModelos([registro('p','guiado_prevent_externo')])[0].definicao!.configuracaoFormula!;for(const sexo of ['m','f'] as const)for(const idade of [30,50,79])for(const diabetes of [false,true]){const e={sexo,idade,ct:200,hdl:45,pas:160,tfge:90,diabetes,tabagismo:false,antihtn:true,statin:false};const ant=calcularPrevent(e)!;const res=executarFormula(c,{elegivel:'sim',sexo,idade:String(idade),ct:'200',hdl:'45',pas:'160',tfge:'90',diabetes:diabetes?'sim':'nao',tabaco:'nao',antihtn:'sim',statin:'nao'});assert.ok(res.ok);if(res.ok){assert.ok(Math.abs(Number(res.resultados[0].valor)-ant.cvd)<1e-10);assert.ok(Math.abs(Number(res.resultados[1].valor)-ant.ascvd)<1e-10);}}});

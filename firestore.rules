@@ -635,10 +635,10 @@ service cloud.firestore {
     function validModeloInstrumento(tipo, modelo, data) {
       return 'configuracaoGuiada' in data
         ? modelo == data.configuracaoGuiada.metodo
-        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push','guiado_risco_gestacional','guiado_avaliacao_intencionalidade']
+        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push','guiado_risco_gestacional','guiado_avaliacao_intencionalidade','guiado_framingham_atpiii','guiado_hearts_externo','guiado_prevent_externo']
         ? (tipo == 'questionario_pontuado' && modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push'])
           || (tipo == 'classificador_criterios' && modelo in ['guiado_mowlem','guiado_kramer','guiado_risco_gestacional','guiado_avaliacao_intencionalidade'])
-          || (tipo == 'formula_numerica' && modelo in ['guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_ldl_friedewald'])
+          || (tipo == 'formula_numerica' && modelo in ['guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_ldl_friedewald','guiado_framingham_atpiii','guiado_hearts_externo','guiado_prevent_externo'])
         : tipo == 'curva_percentil'
         ? modelo in ['curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'] && modelo == 'curva_oms_' + data.configuracaoCurva.indicador
         : tipo == 'tabela_referencia'

@@ -2,8 +2,9 @@ import type {InstrumentoDefinicao,TipoInstrumentoClinico,FaixaInterpretacao} fro
 import type {ConfiguracaoClassificador,CampoCriterio,CondicaoCriterio,RegraCriterio} from './classificador';
 import type {ConfiguracaoFormulaClinica,TermoFormula} from './motores';
 import {imagemApoio} from '@/utils/imagemInstrumento';
-import {METAS_LDL_PADRAO,modeloGuiado} from './modelosGuiados';
-const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica',guiado_glasgow_adulto:'questionario_pontuado',guiado_glasgow_pediatrico:'questionario_pontuado',guiado_push:'questionario_pontuado',guiado_risco_gestacional:'classificador_criterios',guiado_avaliacao_intencionalidade:'classificador_criterios'};
+import {framinghamNativo,heartsNativo,preventNativo} from './modelosCardiovascularesNativos';
+import {METAS_LDL_PADRAO,modeloGuiado,atualizarModeloGuiado} from './modelosGuiados';
+const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica',guiado_glasgow_adulto:'questionario_pontuado',guiado_glasgow_pediatrico:'questionario_pontuado',guiado_push:'questionario_pontuado',guiado_risco_gestacional:'classificador_criterios',guiado_avaliacao_intencionalidade:'classificador_criterios',guiado_framingham_atpiii:'formula_numerica',guiado_hearts_externo:'formula_numerica',guiado_prevent_externo:'formula_numerica'};
 export function motorComplementarNativo(id?:string){return id?motores[id]:undefined;}
 export function podeConverterComplementar(d:InstrumentoDefinicao){return !!d.configuracaoGuiada&&motorComplementarNativo(d.modeloOrigemId)===d.tipoMotor;}
 const op=(campo:string,valor:string):CondicaoCriterio=>({campo,operador:'igual',valor});
@@ -193,6 +194,7 @@ function seguranca(nhb:string[]):ConfiguracaoClassificador{
  * Não altera registros publicados nem muda o motor nominal. */
 export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoDefinicao{
  if(!podeConverterComplementar(d))return d;
+ if((d.modeloOrigemId==='guiado_hearts_externo'||d.modeloOrigemId==='guiado_prevent_externo')&&d.configuracaoGuiada?.versaoEsquema===1)d=atualizarModeloGuiado(d);
  const nhb=d.configuracaoGuiada!.nhbIds;
  const {configuracaoGuiada,...base}=d;
  const comum={...base,imagemApoioUrl:imagemApoio(d),ultimaRevisaoCientifica:'',proximaRevisaoCientifica:''};
@@ -202,6 +204,9 @@ export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoD
  const faixas:FaixaInterpretacao[]=[{id:'sem_dor',minimo:0,maximo:0,titulo:'Sem dor referida',significado:'Não houve relato de dor neste momento. Considerar capacidade de comunicação e contexto; reavaliar quando indicado.',sinalizacao:'sem_alerta',nhbIds:[]},{id:'dor_presente',minimo:1,maximo:10,titulo:'Dor referida — avaliar e reavaliar',significado:'Investigar localização, duração, características e repercussão funcional. Planejar cuidado e reavaliar a intensidade após a intervenção. A nota isolada não define classificação de risco.',sinalizacao:'atencao',nhbIds:[...nhb]}];
  return {...comum,perguntas:[{id:'intensidade_dor',codigo:'DOR',texto:faces?'Selecione a nota da face indicada pela pessoa.':'Qual a intensidade da sua dor, de 0 a 10?',obrigatoria:true,alternativas:notas.map(v=>({id:'dor_'+v,texto:v===0?'0 — sem dor':v===10?'10 — dor máxima':String(v),pontos:v}))}],faixas};
  }
+ case 'guiado_framingham_atpiii':return {...comum,configuracaoFormula:framinghamNativo(nhb)};
+ case 'guiado_hearts_externo':return {...comum,configuracaoFormula:heartsNativo(nhb)};
+ case 'guiado_prevent_externo':return {...comum,configuracaoFormula:preventNativo(nhb)};
  case 'guiado_mowlem':return {...comum,configuracaoClassificador:mowlem(nhb)};
  case 'guiado_scq':return {...comum,configuracaoFormula:scq(nhb)};
  case 'guiado_cockcroft_gault':return {...comum,configuracaoFormula:renal(false,nhb)};
