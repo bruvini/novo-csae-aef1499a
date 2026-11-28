@@ -13,6 +13,10 @@ import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, cri
 import { definicaoFormulaEmBranco } from '@/domain/instrumentosClinicos/modeloIdadeGestacional';
 import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFormula } from '@/domain/instrumentosClinicos/modelosFormulaClinica';
 import EditorFormulaNumerica from './EditorFormulaNumerica';
+import EditorClassificador from './EditorClassificador';
+import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarModeloClassificador, type IdModeloClassificador } from '@/domain/instrumentosClinicos/modelosClassificador';
+import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
+import { informacoesMotor } from '@/domain/instrumentosClinicos/motores';
 import { modelosDisponiveis, montarModeloInstrumento, type ModeloInstrumentoId } from '@/utils/modelosInstrumentosClinicos';
 import { atualizarRascunho, criarRascunho, publicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
 import type { FaixaInterpretacao, FonteCientifica, InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica, TipoFonte } from '@/types/instrumentosClinicos';
@@ -32,6 +36,7 @@ function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
     titulo: reg.titulo, sigla: reg.sigla, descricao: reg.descricao, instrucoes: reg.instrucoes,
     tipoMotor: reg.tipoMotor,
     ...(reg.configuracaoFormula ? {configuracaoFormula:structuredClone(reg.configuracaoFormula)} : {}),
+    ...(reg.configuracaoClassificador ? {configuracaoClassificador:structuredClone(reg.configuracaoClassificador)} : {}),
     protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
     perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
     faixas: reg.faixas.map(f => ({ ...f, nhbIds: [...f.nhbIds] })),
@@ -90,6 +95,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const { toast }=useToast();
   const disponiveis = useMemo(() => modelosDisponiveis(registros), [registros]);
   const modelosNumericos=useMemo(()=>modelosFormulaDisponiveis(registros),[registros]);
+  const modelosCriterios=useMemo(()=>modelosClassificadorDisponiveis(registros),[registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -100,7 +106,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId))) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -110,7 +116,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
     if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
         dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) ||
-        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id)))) {
+        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id))) {
       toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
     }
     setOcupado(true);
@@ -133,7 +139,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
         <DialogHeader className="shrink-0 px-6 pt-6 pb-3">
           <DialogTitle>{edicao?'Editar instrumento (rascunho)':'Cadastrar instrumento clínico'}</DialogTitle>
           <DialogDescription>
-            Gestão de Conteúdos · Questionários pontuados ou cálculos numéricos e temporais. A aplicação durante consultas será integrada em etapa posterior.
+            Gestão de Conteúdos · Questionários, fórmulas e classificação por critérios. A aplicação durante consultas será integrada em etapa posterior.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6" data-instrumento-scroll>
@@ -147,7 +153,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               <Badge variant="secondary">{disponiveis.length} de 8 disponíveis</Badge>
             </div>
             {disponiveis.length > 0 ? (
-              <Select value={dados.modeloOrigemId ?? ''} onValueChange={id=>setDados(montarModeloInstrumento(id as ModeloInstrumentoId, protocolos))}>
+              <Select value={dados.tipoMotor==='questionario_pontuado'?(dados.modeloOrigemId??''):''} onValueChange={id=>setDados(montarModeloInstrumento(id as ModeloInstrumentoId, protocolos))}>
                 <SelectTrigger aria-label="Escolher modelo de instrumento"><SelectValue placeholder="Selecionar um modelo para revisar"/></SelectTrigger>
                 <SelectContent>
                   {disponiveis.map(modelo=><SelectItem key={modelo.id} value={modelo.id}>
@@ -156,7 +162,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
                 </SelectContent>
               </Select>
             ) : <p className="rounded-md bg-white border p-3 text-sm text-emerald-900">Todos os oito modelos já constam no catálogo, inclusive rascunhos. Você ainda pode cadastrar instrumentos novos do zero.</p>}
-            {dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
+            {dados.tipoMotor==='questionario_pontuado' && dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
               <p className="font-semibold text-emerald-900">Modelo carregado: {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.nome ?? dados.sigla}</p>
               <p>Confira protocolos vinculados, fontes, parâmetros e interpretações antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
               {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso && <p className="text-amber-800 font-medium">{disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso}</p>}
@@ -182,6 +188,13 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoFormulaEmBranco())}>Nova fórmula em branco</Button>
             {dados.tipoMotor==='formula_numerica'&&dados.modeloOrigemId&&<p className="text-xs font-medium text-blue-900">Modelo selecionado: {dados.titulo}. Revise fontes, protocolos e simule antes de salvar.</p>}
           </div>}
+          {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Classificação por critérios clínicos</p><Badge variant="secondary">{modelosCriterios.length} modelo(s) por cadastrar</Badge></div>
+            <p className="text-xs text-muted-foreground">Combine achados com condições E/OU e prioridades. Modelos são pontos de partida para revisão clínica; não são publicados automaticamente.</p>
+            {modelosCriterios.length>0?<Select value={modelosCriterios.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloClassificador(id as IdModeloClassificador,protocolos))}><SelectTrigger aria-label="Escolher modelo de critérios"><SelectValue placeholder="Selecionar modelo de classificação"/></SelectTrigger><SelectContent>{modelosCriterios.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
+            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoClassificadorVazio())}>Novo classificador em branco</Button>
+            {dados.tipoMotor==='classificador_criterios'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira critérios, fontes e simule antes de publicar.</p>}
+          </section>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
@@ -190,7 +203,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             </div>
             <div><Label>Finalidade / descrição *</Label><Textarea rows={2} value={dados.descricao} maxLength={1500} onChange={e=>atualizar('descricao',e.target.value)}/></div>
             <div><Label>Orientações para aplicação</Label><Textarea rows={2} value={dados.instrucoes} maxLength={2500} onChange={e=>atualizar('instrucoes',e.target.value)}/></div>
-            <Badge variant="secondary">Motor: {dados.tipoMotor==='formula_numerica'?'cálculo numérico e temporal':'questionário pontuado'}</Badge>
+            <Badge variant="secondary">Motor: {informacoesMotor(dados.tipoMotor)?.titulo??dados.tipoMotor}</Badge>
           </section>
 
           <section className="space-y-3">
@@ -299,7 +312,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               modelo={dados.modeloOrigemId}
               nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
-            :<p className="text-sm text-red-600">Configuração de fórmula ausente.</p>}
+            :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}
 
           </div>
         </div>

@@ -618,6 +618,15 @@ service cloud.firestore {
         && (!('interpretacoes' in data) || (data.interpretacoes is list && data.interpretacoes.size() <= 40));
     }
 
+    function validConfiguracaoClassificador(c) {
+      return c is map
+        && c.keys().hasAll(['versaoEsquema','entradas','regras','semCorrespondencia'])
+        && c.keys().hasOnly(['versaoEsquema','entradas','regras','semCorrespondencia'])
+        && c.versaoEsquema == 1
+        && c.entradas is list && c.entradas.size() > 0 && c.entradas.size() <= 20
+        && c.regras is list && c.regras.size() > 0 && c.regras.size() <= 30
+        && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0;
+    }
     function validInstrumentoClinico(data) {
       return data is map
         && data.keys().hasAll([
@@ -632,30 +641,34 @@ service cloud.firestore {
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
-          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula',
+          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador',
           'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
         && (!('modeloOrigemId' in data)
-          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum', 'ig_usg', 'ig_comparar', 'imc_adulto', 'rce_adulto', 'pam_estimada', 'intervalo_dias'])
+          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum', 'ig_usg', 'ig_comparar', 'imc_adulto', 'rce_adulto', 'pam_estimada', 'intervalo_dias', 'criterios_desidratacao_infantil', 'criterios_pe_diabetico', 'criterios_diarreia_duracao', 'criterios_dengue_alertas'])
         && boundedString(data.titulo, 180) && data.titulo.size() > 0
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
         && boundedString(data.instrucoes, 2500)
-        && data.tipoMotor in ['questionario_pontuado', 'formula_numerica']
+        && data.tipoMotor in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios']
         && data.protocoloIds is list && data.protocoloIds.size() <= 20
         && data.fontes is list && data.fontes.size() <= 20
         && data.perguntas is list && data.perguntas.size() <= 50
         && data.faixas is list && data.faixas.size() <= 20
         && (
           (data.tipoMotor == 'questionario_pontuado'
-            && !('configuracaoFormula' in data)
+            && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data)
             && data.perguntas.size() > 0)
           || (data.tipoMotor == 'formula_numerica'
-            && 'configuracaoFormula' in data
+            && 'configuracaoFormula' in data && !('configuracaoClassificador' in data)
             && validConfiguracaoFormula(data.configuracaoFormula)
             && data.perguntas.size() == 0 && data.faixas.size() == 0)
+          || (data.tipoMotor == 'classificador_criterios' && !('configuracaoFormula' in data)
+            && 'configuracaoClassificador' in data && validConfiguracaoClassificador(data.configuracaoClassificador)
+            && data.perguntas.size() == 0 && data.faixas.size() == 0)
         )
+        && (!('modeloOrigemId' in data) || ((data.tipoMotor == 'classificador_criterios') == (data.modeloOrigemId in ['criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas'])))
         && (!('modeloOrigemId' in data) || data.modeloOrigemId != 'ig_dum'
           || (data.tipoMotor == 'formula_numerica'
               && data.configuracaoFormula.parametros.size() == 1
@@ -684,7 +697,7 @@ service cloud.firestore {
       return data.estado == 'publicado'
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
-        && (data.tipoMotor == 'formula_numerica' || data.faixas.size() > 0)
+        && (data.tipoMotor in ['formula_numerica','classificador_criterios'] || data.faixas.size() > 0)
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;
     }
@@ -712,26 +725,24 @@ service cloud.firestore {
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.criadoPorUid == request.auth.uid
         && request.resource.data.atualizadoPorUid == request.auth.uid;
+      // As listas de chaves alteráveis preservam integralmente a definição nas transições.
+      // Revalidar o documento completo somente ao editar rascunho: evita o limite de 1000
+      // expressões do Firestore sem remover autorização ou a imutabilidade de conteúdo.
       allow update: if canManageContent()
-        && resource.data.estado in ['rascunho', 'publicado', 'arquivado']
-        && validInstrumentoClinico(request.resource.data)
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.atualizadoPorUid == request.auth.uid
-        && request.resource.data.criadoEm == resource.data.criadoEm
-        && request.resource.data.criadoPorUid == resource.data.criadoPorUid
-        && request.resource.data.criadoPorNome == resource.data.criadoPorNome
-        && request.resource.data.serieId == resource.data.serieId
-        && request.resource.data.versao == resource.data.versao
-        && request.resource.data.origemVersaoId == resource.data.origemVersaoId
+        && boundedString(request.resource.data.atualizadoPorNome, 180)
         && (
           (resource.data.estado == 'rascunho' && request.resource.data.estado == 'rascunho'
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
-              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula',
+              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
-            ]))
+            ])
+            && (!(resource.data.tipoMotor == 'classificador_criterios' || request.resource.data.tipoMotor == 'classificador_criterios') || request.resource.data.tipoMotor == resource.data.tipoMotor)
+            && validInstrumentoClinico(request.resource.data))
           || (resource.data.estado == 'rascunho' && validInstrumentoPublicado(request.resource.data)
             && request.resource.data.publicadoEm == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -741,6 +752,7 @@ service cloud.firestore {
             && request.resource.data.estado == 'arquivado'
             && request.resource.data.arquivadoEm == request.time
             && request.resource.data.arquivadoPorUid == request.auth.uid
+            && boundedString(request.resource.data.arquivadoPorNome,180)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
@@ -749,6 +761,7 @@ service cloud.firestore {
             && request.resource.data.estado == 'publicado'
             && request.resource.data.restauradoEm == request.time
             && request.resource.data.restauradoPorUid == request.auth.uid
+            && boundedString(request.resource.data.restauradoPorNome,180)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'restauradoEm', 'restauradoPorUid', 'restauradoPorNome',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'

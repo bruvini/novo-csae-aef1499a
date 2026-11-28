@@ -13,7 +13,8 @@ import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listar
 import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
-import { CATALOGO_MOTORES } from '@/domain/instrumentosClinicos/motores';
+import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
+import { CATALOGO_MOTORES, informacoesMotor } from '@/domain/instrumentosClinicos/motores';
 
 function formatarData(value: InstrumentoRegistro['atualizadoEm'] | undefined): string {
   try {
@@ -173,10 +174,10 @@ export default function InstrumentosClinicos() {
           <TableBody>{filtrados.map(r=><TableRow key={r.id}>
             <TableCell className="min-w-[190px]">
               <div className="font-medium">{r.titulo}</div>
-              <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · {r.tipoMotor==='formula_numerica'?'Cálculo numérico/temporal':'Questionário pontuado'}</div>
+              <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · {informacoesMotor(r.tipoMotor)?.titulo??r.tipoMotor}</div>
             </TableCell>
             <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
-            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set(r.faixas.flatMap(f=>f.nhbIds))],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
+            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set([...r.faixas.flatMap(f=>f.nhbIds),...(r.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(r.configuracaoClassificador)])],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
             <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':r.estado==='arquivado'?'Arquivado':'Rascunho'}</Badge></TableCell>
             <TableCell><div className="text-sm">v{r.versao}</div><div className="text-xs text-muted-foreground whitespace-nowrap">{formatarData(r.atualizadoEm)}</div></TableCell>
             <TableCell className="min-w-[142px]"><span className={revisarSituacao(r.proximaRevisaoCientifica)==='pendente'?'text-amber-700 text-xs':'text-xs text-muted-foreground'}>{situacaoRevisao(r.proximaRevisaoCientifica)}</span></TableCell>
@@ -196,7 +197,7 @@ export default function InstrumentosClinicos() {
     </>}
     <div className="rounded-lg border bg-white px-4 py-3">
       <h4 className="text-sm font-semibold mb-1">Próximos motores de cálculo</h4>
-      <p className="text-xs text-muted-foreground mb-2">Cálculos numéricos e temporais já estão disponíveis no cadastro. Os demais tipos aguardam validação dos respectivos cálculos e critérios clínicos.</p>
+      <p className="text-xs text-muted-foreground mb-2">Questionários, fórmulas e classificadores por critérios estão disponíveis no cadastro administrativo. Os demais motores continuam em preparação.</p>
       <div className="flex flex-wrap gap-2">
         {CATALOGO_MOTORES.filter(m=>m.estado==='planejado').map(m=>(
           <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo} · em preparação</span>
@@ -233,11 +234,15 @@ export default function InstrumentosClinicos() {
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{visualizacao?.titulo}</DialogTitle><DialogDescription>Consulta administrativa da definição e versão do instrumento.</DialogDescription></DialogHeader>
         {visualizacao && <div className="space-y-4 text-sm">
-          <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">{visualizacao.tipoMotor==='formula_numerica'?'Cálculo numérico/temporal':'Questionário pontuado'}</Badge></div>
+          <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">{informacoesMotor(visualizacao.tipoMotor)?.titulo??visualizacao.tipoMotor}</Badge></div>
           <p>{visualizacao.descricao}</p>
           {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
           <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
-          {visualizacao.tipoMotor==='formula_numerica' && visualizacao.configuracaoFormula ?
+          {visualizacao.configuracaoClassificador?<div className="space-y-3">
+            <div className="rounded-md border p-3"><strong>Entradas clínicas</strong>{visualizacao.configuracaoClassificador.entradas.map(e=><p key={e.chave}>{e.titulo} · {e.tipo}{e.tipo==='numero'?' ('+e.unidade+')':''}</p>)}</div>
+            <div className="rounded-md border p-3 space-y-2"><strong>Regras e prioridades</strong>{[...visualizacao.configuracaoClassificador.regras].sort((a,b)=>a.prioridade-b.prioridade).map(r=><div key={r.id} className="rounded bg-slate-50 p-2"><p className="font-semibold">{r.prioridade}. {r.resultado.titulo} · {r.modo==='todos'?'E':'OU'}</p>{r.condicoes.map((c,i)=>{const campo=visualizacao.configuracaoClassificador?.entradas.find(e=>e.chave===c.campo);return <p key={i} className="text-xs">{campo?.titulo??c.campo} · {c.operador.replace(/_/g,' ')} · {campo?.tipo==='opcao'?campo.opcoes.find(o=>o.valor===c.valor)?.titulo??String(c.valor):typeof c.valor==='boolean'?(c.valor?'Sim':'Não'):String(c.valor)}</p>})}<p>{r.resultado.interpretacao}</p><p className="text-xs">Sinalização: {r.resultado.sinalizacao} · NHBs: {obterNomes(r.resultado.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>)}</div>
+            <p className="text-xs text-muted-foreground">Sem correspondência: {visualizacao.configuracaoClassificador.semCorrespondencia}</p>
+          </div>:visualizacao.tipoMotor==='formula_numerica' && visualizacao.configuracaoFormula ?
             <div className="space-y-3">
               <div className="rounded-md border p-3 space-y-2">
                 <strong>Entradas</strong>
