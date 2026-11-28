@@ -71,6 +71,8 @@ export type ConfiguracaoFormulaClinica = {
     minimo?: number;
     maximo?: number;
     alertaAcima?: number;
+    /** Saída aplicável somente a alternativas selecionadas. */
+    quando?: {campo:string;valores:string[]};
     unidade?: string;
   }[];
 };
@@ -98,6 +100,7 @@ export type CampoDeEntradaClinica = {
   unidade?: string;
   minimo?: number;
   maximo?: number;
+  incluiMaximo?: boolean;
   opcoes?: {valor: string; titulo: string}[];
 };
 
@@ -107,6 +110,7 @@ export type TermoFormula =
   | {tipo: 'entrada_numerica'; chave: string}
   | {tipo: 'parametro_numerico'; chave: string}
   | {tipo: 'valor_opcao'; chave: string; valores: {opcao:string; valor:number}[]}
+  | {tipo: 'valor_saida'; chave: string}
   | {tipo: 'operacao'; operador: 'somar' | 'subtrair' | 'multiplicar' | 'dividir' | 'minimo' | 'maximo' | 'potencia'; termos: TermoFormula[]}
   | {tipo: 'diferenca_dias'; inicio: string; fim: string}
   | {tipo: 'adicionar_dias'; data: string; dias: TermoFormula};

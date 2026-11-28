@@ -2,7 +2,8 @@ import type {InstrumentoDefinicao,TipoInstrumentoClinico,FaixaInterpretacao} fro
 import type {ConfiguracaoClassificador,CampoCriterio,CondicaoCriterio,RegraCriterio} from './classificador';
 import type {ConfiguracaoFormulaClinica,TermoFormula} from './motores';
 import {imagemApoio} from '@/utils/imagemInstrumento';
-const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios'};
+import {METAS_LDL_PADRAO} from './modelosGuiados';
+const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica'};
 export function motorComplementarNativo(id?:string){return id?motores[id]:undefined;}
 export function podeConverterComplementar(d:InstrumentoDefinicao){return !!d.configuracaoGuiada&&motorComplementarNativo(d.modeloOrigemId)===d.tipoMotor;}
 const op=(campo:string,valor:string):CondicaoCriterio=>({campo,operador:'igual',valor});
@@ -63,6 +64,21 @@ function kramer(nhb:string[]):ConfiguracaoClassificador{
  return {versaoEsquema:1,entradas:[{chave:'idade_h',titulo:'Idade pós-natal',tipo:'numero',minimo:0,maximo:672,inteiro:true,unidade:'horas'},{chave:'zona',titulo:'Extensão mais distal observada',tipo:'opcao',opcoes:zonas.map(([valor,titulo])=>({valor,titulo}))},tri('alarme','Sinais de doença, progressão rápida ou outro sinal de alarme?')],regras,semCorrespondencia:'Avaliação incompleta; não presumir ausência de icterícia.'};
 }
 
+
+function ldl(d:InstrumentoDefinicao,nhb:string[]):ConfiguracaoFormulaClinica{
+ const metas=d.configuracaoGuiada?.metasLDL??METAS_LDL_PADRAO;
+ const categorias=[['baixo','Baixo'],['intermediario','Intermediário'],['alto','Alto'],['muito_alto','Muito alto'],['extremo','Extremo'],['incerto','Ainda não estratificado']] as [string,string][];
+ const quando={campo:'risco_cv',valores:categorias.filter(([k])=>k!=='incerto').map(([k])=>k)};
+ return {versaoEsquema:1,entradas:[num('ct','Colesterol total',1,1000,'mg/dL'),num('hdl','HDL',1,300,'mg/dL'),{...num('tg','Triglicerídeos',0,400,'mg/dL'),incluiMaximo:false},escolha('risco_cv','Risco cardiovascular previamente estratificado',categorias)],restricoes:[{tipo:'numero_maior_igual',maior:'ct',menor:'hdl',mensagem:'O HDL não pode exceder o colesterol total.'}],parametros:[{chave:'divisor_tg',titulo:'Divisor de triglicerídeos (Friedewald)',valor:5,unidade:''}],saidas:[
+ {chave:'ldl',titulo:'LDL-C estimado',formato:'numero',unidade:'mg/dL',minimo:0,expressao:calc('subtrair',inp('ct'),inp('hdl'),calc('dividir',inp('tg'),par('divisor_tg')))},
+ {chave:'meta_ldl',titulo:'Limite exclusivo da meta individual',formato:'numero',unidade:'mg/dL',minimo:1,quando,expressao:mapa('risco_cv',{...metas,incerto:0})},
+ {chave:'delta_ldl',titulo:'LDL menos limite da meta',formato:'numero',unidade:'mg/dL',quando,expressao:calc('subtrair',{tipo:'valor_saida',chave:'ldl'},{tipo:'valor_saida',chave:'meta_ldl'})}
+ ],interpretacoes:[
+ {id:'abaixo_meta',chaveSaida:'delta_ldl',maximo:0,titulo:'LDL-C abaixo da meta absoluta',interpretacao:'Meta absoluta atingida para a categoria de risco informada. Avaliar também redução percentual a partir do LDL basal e contexto clínico. Friedewald tem limitações em LDL muito baixo e TG elevados.',sinalizacao:'normal',nhbIds:[]},
+ {id:'meta_nao_atingida',chaveSaida:'delta_ldl',minimo:0,titulo:'Meta absoluta não atingida',interpretacao:'LDL na meta-limite ou acima dela. Revisar estratificação, contexto e plano de cuidado; não prescrever automaticamente.',sinalizacao:'alterado',nhbIds:nhb}
+ ]};
+}
+
 /** Conversão explícita no rascunho: conserva identidade, fontes, vínculos e metadados.
  * Não altera registros publicados nem muda o motor nominal. */
 export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoDefinicao{
@@ -82,6 +98,7 @@ export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoD
  case 'guiado_ckd_epi_2021':return {...comum,configuracaoFormula:renal(true,nhb)};
  case 'guiado_itb':return {...comum,configuracaoFormula:itb(nhb)};
  case 'guiado_kramer':return {...comum,configuracaoClassificador:kramer(nhb)};
+ case 'guiado_ldl_friedewald':return {...comum,instrucoes:'CT, HDL e TG em mg/dL. Friedewald não aplicável com TG ≥400 mg/dL. Informe o risco cardiovascular previamente estratificado; se desconhecido, apenas LDL será calculado, sem atribuir meta. Revise metas por risco conforme SBC 2025; a redução percentual do LDL basal e o contexto são avaliados separadamente. A diretriz prefere Martin/Hopkins.',configuracaoFormula:ldl(d,nhb)};
  default:return d;
  }
 }
