@@ -40,15 +40,18 @@ export default function InstrumentosClinicos() {
   const [edicao,setEdicao]=useState<InstrumentoRegistro | null>(null);
   const [visualizacao,setVisualizacao]=useState<InstrumentoRegistro | null>(null);
   const [busy,setBusy]=useState(false);
+  const [abrindoNovo,setAbrindoNovo]=useState(false);
   const podeGerenciar=Boolean(sessionData?.ehAdmin || (sessionData?.gestorConteudos && sessionData.paginasPermitidas?.includes('GestaoConteudos')));
 
-  const carregar=useCallback(async()=>{
+  const carregar=useCallback(async():Promise<boolean>=>{
     setLoading(true);setErro('');
     try {
       const [instrumentos,refs]=await Promise.all([listarInstrumentosClinicos(),listarReferenciasClinicas()]);
       setRegistros(instrumentos);setReferencias(refs);
+      return true;
     } catch(e) {
       setErro(e instanceof Error?e.message:'Erro ao carregar o catálogo.');
+      return false;
     } finally { setLoading(false); }
   },[]);
   useEffect(()=>{ if(podeGerenciar) void carregar();else setLoading(false);},[carregar,podeGerenciar]);
@@ -67,7 +70,14 @@ export default function InstrumentosClinicos() {
     busca, protocoloId:protocoloId==='todos'?'':protocoloId, nhbId:nhbId==='todos'?'':nhbId,
     estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao,
   }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao]);
-  function abrirNovo(){setEdicao(null);setFormOpen(true);}
+  async function abrirNovo(){
+    if(abrindoNovo)return;
+    setAbrindoNovo(true);
+    try {
+      // Nova consulta ao Firestore a cada abertura, sem confiar em lista de modelos obsoleta.
+      if(await carregar()) {setEdicao(null);setFormOpen(true);}
+    } finally {setAbrindoNovo(false);}
+  }
   function abrirEdicao(reg:InstrumentoRegistro){setEdicao(reg);setFormOpen(true);}
   async function gerarVersao(reg:InstrumentoRegistro){
     setBusy(true);
@@ -88,7 +98,7 @@ export default function InstrumentosClinicos() {
         <h3 className="text-xl font-semibold text-csae-green-800 flex items-center gap-2"><Calculator className="w-5 h-5"/> Escalas e Calculadoras</h3>
         <p className="text-sm text-muted-foreground">Cadastro de instrumentos clínicos. Nesta primeira versão, apenas questionários pontuados; aplicação nas consultas será uma entrega posterior.</p>
       </div>
-      <Button onClick={abrirNovo}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
+      <Button disabled={abrindoNovo} onClick={()=>void abrirNovo()}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
     </div>
     <div className="rounded-xl border bg-slate-50/50 p-3 space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
@@ -127,7 +137,7 @@ export default function InstrumentosClinicos() {
       {!filtrados.length ? <div className="rounded-xl border p-9 text-center space-y-3">
         <Layers className="w-8 h-8 mx-auto text-muted-foreground"/>
         <p className="font-medium">{registros.length?'Nenhum instrumento corresponde aos filtros.':'Nenhum instrumento cadastrado.'}</p>
-        <p className="text-sm text-muted-foreground">Você pode começar pelo modelo CAGE no botão Cadastrar instrumento.</p>
+        <p className="text-sm text-muted-foreground">Selecione um modelo disponível no botão Cadastrar instrumento ou inicie um cadastro em branco.</p>
       </div>:
       <div className="overflow-x-auto rounded-lg border">
         <Table>
@@ -154,7 +164,7 @@ export default function InstrumentosClinicos() {
         </Table>
       </div>}
     </>}
-    <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao}
+    <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao} registros={registros}
       protocolos={protocolos} nhbs={nhbs} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onSaved={()=>void carregar()}/>
     <Dialog open={!!visualizacao} onOpenChange={v=>!v&&setVisualizacao(null)}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">

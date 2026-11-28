@@ -33,6 +33,7 @@ function checarDefinicao(d: InstrumentoDefinicao, publicar: boolean) {
 }
 function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
   return {
+    ...(r.modeloOrigemId ? {modeloOrigemId: r.modeloOrigemId} : {}),
     titulo: r.titulo, sigla: r.sigla, descricao: r.descricao, instrucoes: r.instrucoes,
     tipoMotor: r.tipoMotor, protocoloIds: r.protocoloIds, fontes: r.fontes,
     perguntas: r.perguntas, faixas: r.faixas,
@@ -42,13 +43,27 @@ function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
 }
 export async function criarRascunho(dados: InstrumentoDefinicao, uid: string, nome: string): Promise<string> {
   checarDefinicao(dados, false);
-  const ref = doc(collection(db, 'instrumentosClinicos'));
-  await setDoc(ref, {
+  // Chave determinística impede duplicidade por dois administradores simultâneos.
+  // Instrumentos sem modelo continuam com IDs aleatórios gerados pelo Firestore.
+  const ref = dados.modeloOrigemId
+    ? doc(db, 'instrumentosClinicos', `modelo_${dados.modeloOrigemId}`)
+    : doc(collection(db, 'instrumentosClinicos'));
+  const registro = {
     ...dados, serieId: ref.id, versao: 1, origemVersaoId: '', estado: 'rascunho',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
     criadoPorUid: uid, criadoPorNome: nome,
     atualizadoPorUid: uid, atualizadoPorNome: nome,
-  });
+  };
+  if (dados.modeloOrigemId) {
+    await runTransaction(db, async transaction => {
+      if ((await transaction.get(ref)).exists()) {
+        throw new Error('Este modelo já foi cadastrado. Abra o registro existente para continuar a revisão.');
+      }
+      transaction.set(ref, registro);
+    });
+  } else {
+    await setDoc(ref, registro);
+  }
   return ref.id;
 }
 export async function atualizarRascunho(

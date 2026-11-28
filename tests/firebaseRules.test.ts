@@ -117,6 +117,17 @@ test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera,
     ...base, versao: 2, origemVersaoId: 'cage', estado: 'rascunho',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
   }));
+  const modelo = doc(gestor, 'instrumentosClinicos', 'modelo_cage');
+  await assertSucceeds(setDoc(modelo, {
+    ...base, modeloOrigemId: 'cage', serieId: 'modelo_cage',
+    criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(modelo, { modeloOrigemId: 'audit', atualizadoEm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(modelo, { titulo: 'CAGE revisado', atualizadoEm: serverTimestamp() }));
+  await assertFails(setDoc(doc(gestor, 'instrumentosClinicos', 'modelo_desconhecido'), {
+    ...base, modeloOrigemId: 'instrumento_inexistente', serieId: 'modelo_desconhecido',
+    criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
+  }));
   await assertFails(setDoc(doc(gestor, 'instrumentosClinicos', 'cage_falsa'), {
     ...base, versao: 4, origemVersaoId: 'cage', estado: 'rascunho',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),

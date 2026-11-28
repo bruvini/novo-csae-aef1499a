@@ -32,6 +32,8 @@ export interface FonteCientifica {
 }
 /** Definição editável, independente de paciente ou evolução clínica. */
 export interface InstrumentoDefinicao {
+  /** Identidade estável do modelo de pré-preenchimento, quando utilizado. */
+  modeloOrigemId?: string;
   titulo: string;
   sigla: string;
   descricao: string;
