@@ -51,6 +51,11 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
     if(!referenciaValida(expr.chave,config,'parametro')) erros.push('Parâmetro numérico não localizado.');
     return {tipo:'numero',erros};
   }
+  if(expr.tipo==='valor_opcao') {
+    const campo=config.entradas.find(e=>e.chave===expr.chave&&e.tipo==='opcao');
+    if(!campo||!Array.isArray(expr.valores)||expr.valores.length!==campo.opcoes?.length||new Set(expr.valores.map(v=>v.opcao)).size!==expr.valores.length||expr.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v.opcao)||!Number.isFinite(v.valor)||Math.abs(v.valor)>1_000_000))erros.push('Mapeamento numérico de alternativas inválido.');
+    return {tipo:'numero',erros};
+  }
   if(expr.tipo==='diferenca_dias') {
     if(!referenciaValida(expr.inicio,config,'data') || !referenciaValida(expr.fim,config,'data')) erros.push('Datas da diferença não localizadas.');
     return {tipo:'numero',erros};
@@ -62,8 +67,9 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
     return {tipo:'data',erros:[...erros,...dias.erros]};
   }
   if(expr.tipo==='operacao') {
-    if(!['somar','subtrair','multiplicar','dividir','minimo','maximo'].includes(expr.operador)) erros.push('Operação não permitida.');
+    if(!['somar','subtrair','multiplicar','dividir','minimo','maximo','potencia'].includes(expr.operador)) erros.push('Operação não permitida.');
     if(!Array.isArray(expr.termos) || expr.termos.length<2 || expr.termos.length>4) erros.push('Operação requer 2 a 4 termos.');
+    else if(expr.operador==='potencia'&&expr.termos.length!==2)erros.push('Potência exige exatamente dois termos.');
     else for(const termo of expr.termos) {
       const v=validarExpressao(termo,config,profundidade+1);
       erros.push(...v.erros);
@@ -76,8 +82,8 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
 /** Limites das faixas: mínimo incluso e máximo exclusivo, comparados ao resultado NÃO arredondado. */
 export function encontrarFaixaReferencia(valor:number,chaveSaida:string,faixas:FaixaReferenciaFormula[]=[]):FaixaReferenciaFormula|undefined {
   return faixas.find(f=>f.chaveSaida===chaveSaida
-    && (f.minimo===undefined || valor>=f.minimo)
-    && (f.maximo===undefined || valor<f.maximo));
+    && (f.minimo===undefined || valor>f.minimo || valor===f.minimo&&f.incluiMinimo!==false)
+    && (f.maximo===undefined || valor<f.maximo || valor===f.maximo&&f.incluiMaximo===true));
 }
 export function validarFaixasReferencia(config:ConfiguracaoFormulaClinica):string[] {
   const faixas=config.interpretacoes??[];
@@ -96,20 +102,17 @@ export function validarFaixasReferencia(config:ConfiguracaoFormulaClinica):strin
     if(!Array.isArray(f.nhbIds) || f.nhbIds.length>20 || new Set(f.nhbIds).size!==f.nhbIds.length
       || f.nhbIds.some(id=>typeof id!=='string' || id.length>120))
       erros.push('Revise as NHBs associadas à faixa.');
+    if((f.incluiMinimo!==undefined&&typeof f.incluiMinimo!=='boolean')||(f.incluiMaximo!==undefined&&typeof f.incluiMaximo!=='boolean'))erros.push('Inclusão de limite inválida.');
     if((f.minimo!==undefined && (!Number.isFinite(f.minimo)||Math.abs(f.minimo)>1_000_000)) ||
        (f.maximo!==undefined && (!Number.isFinite(f.maximo)||Math.abs(f.maximo)>1_000_000)) ||
-       (f.minimo!==undefined && f.maximo!==undefined && f.minimo>=f.maximo))
+       (f.minimo!==undefined && f.maximo!==undefined && (f.minimo>f.maximo||f.minimo===f.maximo&&!(f.incluiMinimo!==false&&f.incluiMaximo===true))))
       erros.push('Os limites numéricos da faixa são inválidos (mínimo inclusivo, máximo exclusivo).');
   }
   const porSaida=new Map<string,FaixaReferenciaFormula[]>();
   for(const f of faixas)porSaida.set(f.chaveSaida,[...(porSaida.get(f.chaveSaida)??[]),f]);
   for(const [chave,lista] of porSaida) {
-    const ordenados=[...lista].sort((a,b)=>(a.minimo??-Infinity)-(b.minimo??-Infinity));
-    for(let i=1;i<ordenados.length;i++) {
-      const anterior=ordenados[i-1],atual=ordenados[i];
-      if((anterior.maximo??Infinity)>(atual.minimo??-Infinity))
-        erros.push('Há faixas de referência sobrepostas para '+chave+'.');
-    }
+    const antes=(a:FaixaReferenciaFormula,b:FaixaReferenciaFormula)=>a.maximo!==undefined&&b.minimo!==undefined&&(a.maximo<b.minimo||a.maximo===b.minimo&&!(a.incluiMaximo===true&&b.incluiMinimo!==false));
+    for(let i=0;i<lista.length;i++)for(let j=i+1;j<lista.length;j++)if(!antes(lista[i],lista[j])&&!antes(lista[j],lista[i]))erros.push('Há faixas de referência sobrepostas para '+chave+'.');
   }
   return [...new Set(erros)];
 }
@@ -133,6 +136,8 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
       } else if(restricao.tipo==='numero_maior_igual') {
         if(!referenciaValida(restricao.maior,c,'numero') || !referenciaValida(restricao.menor,c,'numero'))
           erros.push('A restrição de números referencia campos inexistentes.');
+      } else if(restricao.tipo==='opcao_igual') {
+        if(!c.entradas.some(e=>e.chave===restricao.campo&&e.tipo==='opcao'&&e.opcoes?.some(o=>o.valor===restricao.valor)))erros.push('Restrição de alternativa inválida.');
       } else erros.push('Tipo de restrição não reconhecido.');
     }
   }
@@ -143,7 +148,8 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
     if(!campo.titulo?.trim() || campo.titulo.length>180) erros.push('Informe um título de até 180 caracteres em cada entrada, parâmetro e saída.');
   }
   for(const entrada of c.entradas) {
-    if(!['data','numero','inteiro'].includes(entrada.tipo)) erros.push('Fórmulas aceitam apenas data, número ou inteiro.');
+    if(!['data','numero','inteiro','opcao'].includes(entrada.tipo)) erros.push('Formato de entrada não permitido.');
+    if(entrada.tipo==='opcao'&&(!Array.isArray(entrada.opcoes)||entrada.opcoes.length<2||entrada.opcoes.length>20||new Set(entrada.opcoes.map(o=>o.valor)).size!==entrada.opcoes.length||entrada.opcoes.some(o=>!CHAVE.test(o.valor)||!o.titulo?.trim())))erros.push('Alternativas inválidas ou duplicadas.');
     if(!entrada.obrigatorio) erros.push('As entradas de fórmula precisam ser obrigatórias nesta versão.');
     if(entrada.minimo!==undefined && (!Number.isFinite(entrada.minimo) || Math.abs(entrada.minimo)>1_000_000)) erros.push('Limite mínimo inválido.');
     if(entrada.maximo!==undefined && (!Number.isFinite(entrada.maximo) || Math.abs(entrada.maximo)>1_000_000)) erros.push('Limite máximo inválido.');
@@ -211,18 +217,19 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
   }
   return [...new Set(erros)];
 }
-function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:Map<string,number>,profundidade=0):Valor {
+function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:Map<string,number>,opcoes:Record<string,string>,profundidade=0):Valor {
   if(profundidade>4) throw new Error('Fórmula excedeu o limite de operações.');
   if(expr.tipo==='constante') return {tipo:'numero',valor:expr.valor};
   if(expr.tipo==='entrada_numerica') return inputs[expr.chave];
   if(expr.tipo==='parametro_numerico') return {tipo:'numero',valor:params.get(expr.chave)!};
+  if(expr.tipo==='valor_opcao') {const v=expr.valores.find(v=>v.opcao===opcoes[expr.chave]);if(!v)throw Error('Alternativa sem valor numérico.');return {tipo:'numero',valor:v.valor};}
   if(expr.tipo==='diferenca_dias') return {tipo:'numero',valor:(inputs[expr.fim].valor-inputs[expr.inicio].valor)/MS_DIA};
   if(expr.tipo==='adicionar_dias') {
-    const dias=calcularExpressao(expr.dias,inputs,params,profundidade+1);
+    const dias=calcularExpressao(expr.dias,inputs,params,opcoes,profundidade+1);
     if(!Number.isInteger(dias.valor)) throw new Error('Somente dias inteiros podem ser adicionados a uma data.');
     return {tipo:'data',valor:inputs[expr.data].valor+dias.valor*MS_DIA};
   }
-  const valores=expr.termos.map(e=>calcularExpressao(e,inputs,params,profundidade+1).valor);
+  const valores=expr.termos.map(e=>calcularExpressao(e,inputs,params,opcoes,profundidade+1).valor);
   const [primeiro,...outros]=valores;
   let valor=primeiro;
   if(expr.operador==='somar') valor=valores.reduce((a,b)=>a+b,0);
@@ -231,6 +238,7 @@ function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:
   else if(expr.operador==='dividir') valor=outros.reduce((a,b)=>{if(b===0)throw new Error('Divisão por zero.');return a/b;},primeiro);
   else if(expr.operador==='minimo') valor=Math.min(...valores);
   else if(expr.operador==='maximo') valor=Math.max(...valores);
+  else if(expr.operador==='potencia') valor=primeiro**outros[0];
   if(!Number.isFinite(valor)) throw new Error('Resultado numérico fora dos limites.');
   return {tipo:'numero',valor};
 }
@@ -239,11 +247,15 @@ function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:
 export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<string,string>,modelo=''):ResultadoFormula {
   const erros=validarConfiguracaoFormula(c,modelo);
   if(erros.length) return {ok:false,erros};
-  const entradas:Record<string,Valor>={};
+  const entradas:Record<string,Valor>=Object.create(null);
+  const opcoes:Record<string,string>=Object.create(null);
   for(const campo of c.entradas) {
     const texto=respostas[campo.chave]?.trim()??'';
     if(!texto)return {ok:false,erros:[`Preencha ${campo.titulo}.`]};
-    if(campo.tipo==='data') {
+    if(campo.tipo==='opcao') {
+      if(!campo.opcoes?.some(o=>o.valor===texto))return {ok:false,erros:[`Selecione uma alternativa válida: ${campo.titulo}.`]};
+      opcoes[campo.chave]=texto;
+    } else if(campo.tipo==='data') {
       const valor=dataUTC(texto);
       if(valor===null) return {ok:false,erros:[`Data inválida: ${campo.titulo}.`]};
       entradas[campo.chave]={tipo:'data',valor};
@@ -258,16 +270,17 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
     }
   }
   for(const restricao of c.restricoes??[]) {
+    if(restricao.tipo==='opcao_igual'&&opcoes[restricao.campo]!==restricao.valor)return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='data_ordenada' && entradas[restricao.inicio].valor>entradas[restricao.fim].valor) return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='numero_maior_igual' && entradas[restricao.maior].valor<entradas[restricao.menor].valor) return {ok:false,erros:[restricao.mensagem]};
   }
   const parametros=new Map(c.parametros.map(p=>[p.chave,p.valor]));
   try {
     const resultados:Resposta[]=c.saidas.map(s=>{
-      const v=calcularExpressao(s.expressao,entradas,parametros);
+      const v=calcularExpressao(s.expressao,entradas,parametros,opcoes);
       if(s.formato==='semanas_dias' && (!Number.isInteger(v.valor) || v.valor<0)) throw new Error('A idade gestacional não pode ser negativa.');
       if(s.minimo!==undefined && v.valor<s.minimo || s.maximo!==undefined && v.valor>s.maximo)
-        throw new Error(`${s.titulo}: valor fora do intervalo válido. Revise as datas e o método de datação.`);
+        throw new Error(`${s.titulo}: valor fora do intervalo válido. Revise os dados e o método de cálculo.`);
       if(s.formato==='data') {
         const iso=isoUTC(v.valor);
         if(dataUTC(iso)===null)throw new Error('A data calculada está fora dos limites permitidos.');

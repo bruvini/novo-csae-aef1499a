@@ -60,6 +60,7 @@ export type ConfiguracaoFormulaClinica = {
   restricoes?: Array<
     | {tipo: 'data_ordenada'; inicio: string; fim: string; mensagem: string}
     | {tipo: 'numero_maior_igual'; maior: string; menor: string; mensagem: string}
+    | {tipo: 'opcao_igual'; campo: string; valor: string; mensagem: string}
   >;
   parametros: { chave: string; titulo: string; valor: number; unidade: string }[];
   saidas: {
@@ -79,7 +80,9 @@ export type FaixaReferenciaFormula = {
   id: string;
   chaveSaida: string;
   minimo?: number; // inclusivo; ausente = sem limite inferior
-  maximo?: number; // exclusivo; ausente = sem limite superior
+  maximo?: number; // exclusivo por padrão
+  incluiMinimo?: boolean;
+  incluiMaximo?: boolean;
   titulo: string;
   interpretacao: string;
   sinalizacao: 'normal' | 'alterado' | 'atencao';
@@ -103,7 +106,8 @@ export type TermoFormula =
   | {tipo: 'constante'; valor: number}
   | {tipo: 'entrada_numerica'; chave: string}
   | {tipo: 'parametro_numerico'; chave: string}
-  | {tipo: 'operacao'; operador: 'somar' | 'subtrair' | 'multiplicar' | 'dividir' | 'minimo' | 'maximo'; termos: TermoFormula[]}
+  | {tipo: 'valor_opcao'; chave: string; valores: {opcao:string; valor:number}[]}
+  | {tipo: 'operacao'; operador: 'somar' | 'subtrair' | 'multiplicar' | 'dividir' | 'minimo' | 'maximo' | 'potencia'; termos: TermoFormula[]}
   | {tipo: 'diferenca_dias'; inicio: string; fim: string}
   | {tipo: 'adicionar_dias'; data: string; dias: TermoFormula};
 
