@@ -692,8 +692,10 @@ service cloud.firestore {
           : modelo in ['guiado_hearts_externo','guiado_prevent_externo'] && !('metasLDL' in c)));
     }
     function validConfiguracaoGuiada(c,tipo,modelo) {
-      return c is map && c.keys().hasOnly(['versaoEsquema','metodo','nhbIds','metasLDL'])
+      return c is map && c.keys().hasOnly(['versaoEsquema','metodo','nhbIds','metasLDL','rotulosEntradas','faixasResultado'])
         && c.metodo == modelo && validVersaoGuiada(c,modelo)
+        && (!('rotulosEntradas' in c) || (c.rotulosEntradas is list && c.rotulosEntradas.size() <= 20))
+        && (!('faixasResultado' in c) || (c.faixasResultado is list && c.faixasResultado.size() <= 30))
         && c.nhbIds is list && c.nhbIds.size() <= 30
         && (tipo == 'formula_numerica' ? modelo in ['guiado_framingham_atpiii','guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_scq']
           : tipo == 'questionario_pontuado' ? modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push']
