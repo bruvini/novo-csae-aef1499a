@@ -656,20 +656,9 @@ service cloud.firestore {
         )
         && (!('modeloOrigemId' in data) || data.modeloOrigemId != 'ig_dum'
           || (data.tipoMotor == 'formula_numerica'
-              && data.configuracaoFormula.entradas.size() == 2
               && data.configuracaoFormula.parametros.size() == 1
-              && data.configuracaoFormula.parametros[0].chave == 'duracao_gestacao_dias'
               && data.configuracaoFormula.parametros[0].valor == 280
-              && data.configuracaoFormula.saidas.size() == 2
-              && data.configuracaoFormula.saidas[0].chave == 'ig'
-              && data.configuracaoFormula.saidas[0].expressao.tipo == 'diferenca_dias'
-              && data.configuracaoFormula.saidas[0].expressao.inicio == 'dum'
-              && data.configuracaoFormula.saidas[0].expressao.fim == 'data_referencia'
-              && data.configuracaoFormula.saidas[1].chave == 'dpp'
-              && data.configuracaoFormula.saidas[1].expressao.tipo == 'adicionar_dias'
-              && data.configuracaoFormula.saidas[1].expressao.data == 'dum'
-              && data.configuracaoFormula.saidas[1].expressao.dias.tipo == 'parametro_numerico'
-              && data.configuracaoFormula.saidas[1].expressao.dias.chave == 'duracao_gestacao_dias'))
+              && data.configuracaoFormula.saidas.size() == 2))
         && boundedString(data.ultimaRevisaoCientifica, 10)
         && boundedString(data.proximaRevisaoCientifica, 10)
         && boundedString(data.serieId, 128) && data.serieId.size() > 0
