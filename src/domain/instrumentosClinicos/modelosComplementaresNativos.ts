@@ -3,7 +3,7 @@ import type {ConfiguracaoClassificador,CampoCriterio,CondicaoCriterio,RegraCrite
 import type {ConfiguracaoFormulaClinica,TermoFormula} from './motores';
 import {imagemApoio} from '@/utils/imagemInstrumento';
 import {METAS_LDL_PADRAO,modeloGuiado} from './modelosGuiados';
-const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica',guiado_glasgow_adulto:'questionario_pontuado',guiado_glasgow_pediatrico:'questionario_pontuado',guiado_push:'questionario_pontuado'};
+const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica',guiado_glasgow_adulto:'questionario_pontuado',guiado_glasgow_pediatrico:'questionario_pontuado',guiado_push:'questionario_pontuado',guiado_risco_gestacional:'classificador_criterios',guiado_avaliacao_intencionalidade:'classificador_criterios'};
 export function motorComplementarNativo(id?:string){return id?motores[id]:undefined;}
 export function podeConverterComplementar(d:InstrumentoDefinicao){return !!d.configuracaoGuiada&&motorComplementarNativo(d.modeloOrigemId)===d.tipoMotor;}
 const op=(campo:string,valor:string):CondicaoCriterio=>({campo,operador:'igual',valor});
@@ -120,6 +120,75 @@ function push(d:InstrumentoDefinicao,nhb:string[]):ConfiguracaoFormulaClinica{
  ]};
 }
 
+
+/** Quadro 36/37, vol. 3, pp. 90–93 impressas. Condições separadas, sem inferir diagnóstico. */
+function gestacional(nhb:string[]):ConfiguracaoClassificador{
+ const grupos:{grupo:string;destino:string;itens:string[]}[]=[
+ {grupo:'Urgência obstétrica — Quadro 37',destino:'Urgência/emergência obstétrica',itens:[
+ 'Síndrome hemorrágica, incluindo descolamento prematuro de placenta ou placenta prévia com apresentação hemorrágica',
+ 'Suspeita de amniorrexe prematura',
+ 'Suspeita de pré-eclâmpsia: PA ≥140/90 em duas oportunidades na consulta após 20 semanas',
+ 'Sinais premonitórios de eclâmpsia em gestante hipertensa (escotomas, cefaleia occipital típica, epigastralgia ou dor intensa em hipocôndrio direito)',
+ 'Eclâmpsia (crises convulsivas em pré-eclâmpsia)',
+ 'Crise hipertensiva (PA ≥160/110)',
+ 'Anemia grave (Hb ≤8 g/dL) com repercussão hemodinâmica',
+ 'Trabalho de parto prematuro com contrações e modificação cervical antes de 36 semanas, conforme quadro municipal',
+ 'Idade gestacional confirmada a partir de 41 semanas',
+ 'Suspeita ou diagnóstico de abdome agudo',
+ 'Suspeita/diagnóstico de pielonefrite, infecção ovular ou outra infecção com necessidade de internação',
+ 'Suspeita de trombose venosa profunda',
+ 'Icterícia em investigação',
+ 'Vômitos incoercíveis, não responsivos ao tratamento, com comprometimento sistêmico',
+ 'Restrição súbita de crescimento intrauterino/oligoidrâmnio no terceiro trimestre',
+ 'Redução de movimentos fetais, BCF persistentemente <120 ou >160 bpm, ou outra situação que necessite avaliação do bem-estar fetal',
+ 'Suspeita de óbito fetal']},
+ {grupo:'Condições prévias — PNAR SMS',destino:'PNAR SMS — Enfermagem/Medicina',itens:[
+ 'HAS crônica compensada','Hipotireoidismo compensado','Cardiopatia compensada','Obesidade graus I ou II (IMC 30–39,9 no quadro)','Cirurgia cervical ou uterina anterior','Pneumopatia moderada','Epilepsia','Cirurgia bariátrica há mais de seis meses','Alterações genéticas parentais','Histórico de transplante de órgão','Anormalidade do trato geniturinário conforme Quadro 36 (incluindo miomatose >4 cm, múltipla ou submucosa, tumores anexiais e alterações com restrição de cavidade uterina)','Presença de DIU','HIV diagnosticado antes da gestação']},
+ {grupo:'Condições prévias — PNAR SES',destino:'PNAR SES — encaminhamento médico',itens:[
+ 'HAS descompensada','Cardiopatia com repercussão hemodinâmica','Diabetes mellitus tipo 1 ou 2','Tireoidopatia clínica','Hepatopatia crônica','Doença psiquiátrica grave','Obesidade grau III (IMC >40 conforme redação do quadro; confirmar fronteira institucional)','Pneumopatia grave','Doença renal grave','Doença hematológica ou antecedente de tromboembolismo','Hemopatia ou anemia grave (Hb <8 g/dL)','Doença autoimune','Cirurgia bariátrica há menos de seis meses','Uso de medicamentos teratogênicos conforme quadro e avaliação médica']},
+ {grupo:'História reprodutiva — PNAR SMS',destino:'PNAR SMS — Enfermagem/Medicina',itens:[
+ 'Dois ou mais abortos espontâneos consecutivos','Morte fetal ou neonatal anterior','História de placenta prévia, acretismo ou descolamento prematuro de placenta','Parto pré-termo anterior','Anomalia congênita ou malformação fetal anterior','RN anterior <2500 g ou >4500 g','História de restrição do crescimento intrauterino','Pré-eclâmpsia prévia']},
+ {grupo:'História reprodutiva — PNAR SES',destino:'PNAR SES — encaminhamento médico',itens:['Incompetência istmocervical em gestação anterior','Pré-eclâmpsia prévia com desfecho obstétrico ruim (eclâmpsia, HELLP, óbito fetal intrauterino ou UTI materna)','Psicose puerperal anterior']},
+ {grupo:'Gestação atual — PNAR SMS',destino:'PNAR SMS — Enfermagem/Medicina',itens:['HAS gestacional compensada','Diabetes gestacional não compensada com dieta por duas semanas','ITU de repetição (três ou mais) ou ITU alta na gestação','Hiperêmese gravídica refratária após internação por vômitos persistentes com desidratação e perda >5%','Zika, dengue ou chikungunya na gestação atual','Citopatológico com lesão intraepitelial de baixo grau','HIV prévio à gestação (intercorrências)']},
+ {grupo:'Gestação atual — PNAR SES',destino:'PNAR SES — encaminhamento médico',itens:['Doença hipertensiva da gestação/pré-eclâmpsia','Cálculo renal obstrutivo','Restrição de crescimento intrauterino','Feto acima de P90 ou suspeita de macrossomia','Polidrâmnio ou oligoidrâmnio','Colo curto em USG transvaginal entre 20 e 24 semanas','Suspeita de acretismo placentário','Placenta prévia diagnosticada após 28 semanas, com ou sem sangramento','Hepatopatia na gestação (ex.: colestase ou elevação de transaminases)','Anemia grave ou refratária ao tratamento','Isoimunização Rh','Câncer materno diagnosticado ou tratado durante a gestação','Neoplasia ginecológica na gestação','Alta suspeita clínica de câncer de mama','Gemelaridade','Sífilis terciária, achados ecográficos sugestivos de sífilis congênita ou resistência ao tratamento com penicilina benzatina','Condiloma em canal vaginal/colo ou lesões extensas genital/perianal','Hepatite aguda diagnosticada na gestação','Hanseníase diagnosticada na gestação','HIV diagnosticado na gestação','Mais de um parto prematuro (<36 semanas)','Tuberculose','Toxoplasmose, rubéola ou CMV diagnosticado na gestação com risco fetal','Lesão de alto grau do colo uterino (NIC II–III)','Suspeita de malformação ou arritmia fetal','Dependência ou uso abusivo de substâncias lícitas/ilícitas','Endocrinopatia descompensada']}
+ ];
+ const entradas:CampoCriterio[]=[],regras:RegraCriterio[]=[];
+ for(const g of grupos)for(const item of g.itens){
+  const id='criterio_'+(entradas.length+1);entradas.push({...tri(id,item),grupo:g.grupo});
+  const extra=/HIV/.test(item)?' O quadro indica também infectologia adulto.':/psiquiátrica grave/.test(item)?' Avaliar também equipe multiprofissional/CAPS quando necessário.':/Dependência ou uso/.test(item)?' Avaliar também equipe multiprofissional e CAPS-AD.':'';
+  const orientacao=g.destino.startsWith('Urgência')?'Priorizar avaliação e encaminhamento no fluxo de urgência obstétrica; não aguardar completar critérios eletivos.': 'Confirmar critério e fluxo regulatório vigente; manter seguimento pela equipe de referência na APS. Se houver urgência concomitante, ela tem prioridade.';
+  regras.push(regra(id,regras.length+1,[op(id,'sim')],g.destino+' · '+item,orientacao+extra,nhb));
+ }
+ return {versaoEsquema:1,entradas,regras,politicaResultados:'todos',permitirParcial:true,semCorrespondencia:'Nenhum critério positivo identificado nas respostas válidas. Isso não estabelece risco habitual nem dispensa a avaliação integral e o protocolo de acesso PNAR vigente.'};
+}
+/** Entrevista e necessidades de segurança (vol. 8, quadros 5.1–5.4); sem predição global. */
+function seguranca(nhb:string[]):ConfiguracaoClassificador{
+ const campos:[string,string,string][]=[
+ ['morte','Pensamentos e temporalidade','Refere pensamentos de morte atuais ou recentes?'],['ideacao','Pensamentos e temporalidade','Refere ideação suicida atual ou recente?'],['passada','Pensamentos e temporalidade','Já apresentou ideação suicida anteriormente?'],['duracao','Pensamentos e temporalidade','Duração, persistência e recorrência dos pensamentos foram investigadas?'],
+ ['tentativa','História e segurança imediata','História de tentativa ou comportamento suicida interrompido?'],['intencao','História e segurança imediata','Intenção ou plano atual identificado?'],['preparativos','História e segurança imediata','Preparativos ou outro sinal de agravamento imediato identificados?'],['acesso','História e segurança imediata','Há preocupação com acesso a meios potencialmente perigosos?'],['protecao','História e segurança imediata','Há necessidade de proteção ou avaliação imediata identificada?'],
+ ['estressores','Contexto psicossocial','Estressores, conflitos ou crise psicossocial relevantes identificados?'],['sintomas','Contexto psicossocial','Sintomas psicóticos, ansiedade severa ou outra descompensação relevante?'],['impulsividade','Contexto psicossocial','Impulsividade, uso problemático de substâncias ou outros comportamentos de risco identificados?'],['familia','Contexto psicossocial','História familiar de suicídio identificada?'],['fatores_protetivos','Contexto psicossocial','Fatores protetivos e razões para viver foram identificados em conjunto?'],['rede','Contexto psicossocial','Rede de apoio e suporte disponíveis foram identificados?'],
+ ['sinais','Plano de segurança','Sinais de alarme e fatores precipitantes foram identificados?'],['ambiente','Plano de segurança','Estratégias colaborativas para ambiente seguro e apoio foram pactuadas?'],['individual','Plano de segurança','Estratégias individuais de enfrentamento foram pactuadas?'],['interpessoal','Plano de segurança','Pessoas de confiança e estratégias interpessoais foram pactuadas?'],['profissional','Plano de segurança','Serviços de referência, contatos e continuidade do cuidado foram pactuados?']
+ ];
+ const entradas=campos.map(([id,grupo,titulo])=>({...tri(id,titulo),grupo}));
+ const regras:RegraCriterio[]=[];
+ const add=(id:string,condicoes:CondicaoCriterio[],titulo:string,interpretacao:string,modo:'todos'|'algum'='algum')=>regras.push({...regra(id,regras.length+1,condicoes,titulo,interpretacao,nhb),modo});
+ add('seguranca_imediata',['intencao','preparativos','protecao'].map(k=>op(k,'sim')),'Priorizar segurança e avaliação imediata','Acolher e avaliar necessidade de proteção, apoio contínuo e acionamento da equipe/rede de urgência conforme contexto. Construir plano de segurança colaborativo; não aguardar preencher todos os campos.');
+ add('acesso_seguro',[op('acesso','sim')],'Revisar segurança do ambiente','Pactuar redução de acesso a meios potencialmente perigosos com a pessoa e rede de apoio, conforme avaliação clínica.');
+ add('ideacao_presente',[op('ideacao','sim'),op('morte','sim')],'Aprofundar avaliação da ideação e necessidades','Investigar intensidade, duração, contexto, intencionalidade e segurança atual. Elaborar plano colaborativo e definir continuidade do cuidado.');
+ add('historico',[op('tentativa','sim'),op('passada','sim'),op('familia','sim')],'História relevante para avaliação psicossocial','Revisar recorrência e contexto com a pessoa e equipe; não converter história em escore preditivo.');
+ add('contexto',['estressores','sintomas','impulsividade'].map(k=>op(k,'sim')),'Necessidade de avaliação psicossocial ampliada','Identificar fatores precipitantes, sintomas, necessidades e eventual compartilhamento com a RAPS conforme avaliação.');
+ add('rede','rede fatores_protetivos'.split(' ').map(k=>op(k,'nao')),'Fortalecer suporte e fatores protetivos','Investigar rede social/familiar, pessoas de confiança, estratégias de enfrentamento e acesso aos pontos de cuidado.');
+ add('duracao',[op('duracao','nao')],'Completar avaliação de temporalidade','Explorar duração, persistência e evolução dos pensamentos, sem impor ponto de corte temporal arbitrário.');
+ for(const [id,titulo,orientacao] of [
+ ['sinais','Completar sinais de alarme','Identificar situações precipitantes e sinais de agravamento com a pessoa.'],
+ ['ambiente','Completar estratégia de ambiente seguro','Pactuar medidas colaborativas de proteção e apoio conforme necessidade.'],
+ ['individual','Completar estratégias individuais','Identificar formas de enfrentamento não autolesivas e razões para viver.'],
+ ['interpessoal','Completar estratégias interpessoais','Identificar pessoas de confiança e formas de solicitar suporte.'],
+ ['profissional','Completar continuidade do cuidado','Pactuar serviços, contatos e seguimento, inclusive fluxos de urgência quando indicados.']
+ ])add('plano_'+id,[op(id,'nao'),op(id,'incerto')],titulo,orientacao);
+ return {versaoEsquema:1,entradas,regras,politicaResultados:'todos',permitirParcial:true,semCorrespondencia:'Nenhuma necessidade específica sinalizada pelas regras nas respostas disponíveis. Não significa ausência de risco nem determina alta. Concluir avaliação colaborativa e pactuar seguimento.'};
+}
+
 /** Conversão explícita no rascunho: conserva identidade, fontes, vínculos e metadados.
  * Não altera registros publicados nem muda o motor nominal. */
 export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoDefinicao{
@@ -139,6 +208,8 @@ export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoD
  case 'guiado_ckd_epi_2021':return {...comum,configuracaoFormula:renal(true,nhb)};
  case 'guiado_itb':return {...comum,configuracaoFormula:itb(nhb)};
  case 'guiado_kramer':return {...comum,configuracaoClassificador:kramer(nhb)};
+ case 'guiado_risco_gestacional':return {...comum,descricao:'Avaliação individualizada dos critérios de encaminhamento PNAR SMS, PNAR SES e urgência obstétrica dos Quadros 36 e 37.',instrucoes:'Marque cada condição avaliada. O sistema apresenta todos os critérios positivos e a rota correspondente, com urgência primeiro. Campos vazios ou incertos não equivalem a ausência de risco. Conferir o protocolo de acesso PNAR vigente e manter seguimento pela APS; não concluir risco habitual automaticamente. As fronteiras ambíguas do quadro exigem revisão institucional.',configuracaoClassificador:gestacional(nhb)};
+ case 'guiado_avaliacao_intencionalidade':return {...comum,descricao:'Entrevista estruturada e avaliação colaborativa de necessidades e segurança, com regras de ação por achado, sem escore preditivo global.',instrucoes:'Avaliar os domínios dos Quadros 5.1–5.4 do volume 8. O sistema apresenta necessidades identificadas e ações sugeridas; não estratifica risco futuro em baixo/médio/alto, não determina alta, nem substitui julgamento clínico. Priorizar necessidade imediata, elaborar plano colaborativo e pactuar continuidade do cuidado. Não aguardar preenchimento completo quando houver necessidade de proteção.',configuracaoClassificador:seguranca(nhb)};
  case 'guiado_glasgow_adulto':case 'guiado_glasgow_pediatrico':return {...comum,configuracaoFormula:glasgow(d,nhb)};
  case 'guiado_push':return {...comum,instrucoes:comum.instrucoes+' A tabela usa limiares contínuos equivalentes ao arredondamento ao décimo (0,65, 1,05 etc.); validar esta convenção antes de uso clínico.',configuracaoFormula:push(d,nhb)};
  case 'guiado_ldl_friedewald':return {...comum,instrucoes:'CT, HDL e TG em mg/dL. Friedewald não aplicável com TG ≥400 mg/dL. Informe o risco cardiovascular previamente estratificado; se desconhecido, apenas LDL será calculado, sem atribuir meta. Revise metas por risco conforme SBC 2025; a redução percentual do LDL basal e o contexto são avaliados separadamente. A diretriz prefere Martin/Hopkins.',configuracaoFormula:ldl(d,nhb)};

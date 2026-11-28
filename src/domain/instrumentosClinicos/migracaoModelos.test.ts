@@ -76,3 +76,14 @@ test('escores compostos nativos: Glasgow NT independente e PUSH automático',()=
  const zero=executarFormula(c,{comprimento:'0',largura:'0',exsudato:'p0',tecido:'p0'});assert.ok(zero.ok);if(zero.ok)assert.equal(zero.resultados.find(s=>s.chave==='push_total')?.valor,0);
  assert.equal(executarFormula(c,{comprimento:'0',largura:'1',exsudato:'p0',tecido:'p0'}).ok,false);
 });
+
+test('PNAR e saúde mental individualizados: múltiplas ações, parcial sem normalidade',()=>{
+ const [p]=planejarMigracaoModelos([registro('pnar','guiado_risco_gestacional')]);assert.equal(p.acao,'criar',p.motivo);const c=p.definicao!.configuracaoClassificador!;
+ assert.ok(c.entradas.length>70);assert.equal(c.politicaResultados,'todos');
+ const urg=c.entradas.find(e=>e.titulo.startsWith('Crise hipertensiva'))!,dm=c.entradas.find(e=>e.titulo==='Diabetes mellitus tipo 1 ou 2')!;
+ const res=executarClassificador(c,{[urg.chave]:'sim',[dm.chave]:'sim'});assert.equal(res.estado,'classificado');if(res.estado==='classificado'){assert.equal(res.resultadosCorrespondentes?.length,2);assert.match(res.resultado.titulo,/Urgência/);assert.ok(res.pendencias?.length);}
+ assert.equal(executarClassificador(c,{}).estado,'sem_classificacao');
+ const [s]=planejarMigracaoModelos([registro('seg','guiado_avaliacao_intencionalidade')]);assert.equal(s.acao,'criar',s.motivo);const sc=s.definicao!.configuracaoClassificador!;
+ const r=executarClassificador(sc,{intencao:'sim',rede:'nao',profissional:'nao'});assert.equal(r.estado,'classificado');if(r.estado==='classificado'){assert.match(r.resultado.titulo,/segurança e avaliação imediata/);assert.ok((r.resultadosCorrespondentes?.length??0)>=3);}
+ assert.equal(executarClassificador(sc,{}).estado,'sem_classificacao');
+});

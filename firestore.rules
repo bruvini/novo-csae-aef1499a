@@ -621,19 +621,22 @@ service cloud.firestore {
     function validConfiguracaoClassificador(c) {
       return c is map
         && c.keys().hasAll(['versaoEsquema','entradas','regras','semCorrespondencia'])
-        && c.keys().hasOnly(['versaoEsquema','entradas','regras','semCorrespondencia'])
+        && c.keys().hasOnly(['versaoEsquema','entradas','regras','semCorrespondencia','politicaResultados','permitirParcial'])
         && c.versaoEsquema == 1
-        && c.entradas is list && c.entradas.size() > 0 && c.entradas.size() <= 20
-        && c.regras is list && c.regras.size() > 0 && c.regras.size() <= 30
+        && c.entradas is list && c.entradas.size() > 0 && c.entradas.size() <= 120
+        && c.regras is list && c.regras.size() > 0 && c.regras.size() <= 120
+        && (!('politicaResultados' in c) || c.politicaResultados in ['todos','prioridade'])
+        && (!('permitirParcial' in c) || (c.permitirParcial is bool && (!c.permitirParcial || c.politicaResultados == 'todos')))
+        && (c.get('politicaResultados','prioridade') == 'todos' || (c.entradas.size() <= 20 && c.regras.size() <= 30))
         && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0;
     }
     // O mesmo conjunto de modelos permitido, com seleção exclusiva por motor.
     function validModeloInstrumento(tipo, modelo, data) {
       return 'configuracaoGuiada' in data
         ? modelo == data.configuracaoGuiada.metodo
-        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push']
+        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push','guiado_risco_gestacional','guiado_avaliacao_intencionalidade']
         ? (tipo == 'questionario_pontuado' && modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push'])
-          || (tipo == 'classificador_criterios' && modelo in ['guiado_mowlem','guiado_kramer'])
+          || (tipo == 'classificador_criterios' && modelo in ['guiado_mowlem','guiado_kramer','guiado_risco_gestacional','guiado_avaliacao_intencionalidade'])
           || (tipo == 'formula_numerica' && modelo in ['guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_ldl_friedewald'])
         : tipo == 'curva_percentil'
         ? modelo in ['curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'] && modelo == 'curva_oms_' + data.configuracaoCurva.indicador
