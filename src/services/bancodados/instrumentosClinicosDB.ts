@@ -5,6 +5,7 @@ import {
 import { db } from '@/services/firebase';
 import type { InstrumentoDefinicao, InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import { validarInstrumento } from '@/utils/instrumentosClinicos';
+import {confirmarMigracao,type ItemMigracao} from '@/domain/instrumentosClinicos/migracaoModelos';
 
 /** Catálogo administrativo; a publicação não modifica o Processo de Enfermagem. */
 export async function listarInstrumentosClinicos(): Promise<InstrumentoRegistro[]> {
@@ -190,4 +191,22 @@ export async function salvarEPublicarInstrumento(registro:InstrumentoRegistro|nu
   }
  });
  return ref.id;
+}
+
+/** Uma transação por série: permite retomada parcial sem sobrescrever versões ou publicar. */
+export async function migrarModeloEmRascunho(item:ItemMigracao,uid:string,nome:string):Promise<string>{
+ if(!uid)throw Error('Identificação do gestor ausente.');
+ const origem=doc(db,'instrumentosClinicos',item.origem.id),destino=doc(db,'instrumentosClinicos',item.destinoId);
+ await runTransaction(db,async tx=>{
+  const [a,b]=await Promise.all([tx.get(origem),tx.get(destino)]);
+  const reg=(s:typeof a)=>s.exists()?({...s.data(),id:s.id} as InstrumentoRegistro):null;
+  const nova=confirmarMigracao(item,reg(a),reg(b));checarDefinicao(nova,false);
+  const dados={...dadosSerializaveis(nova),atualizadoEm:serverTimestamp(),atualizadoPorUid:uid,atualizadoPorNome:nome};
+  if(b.exists()){
+   tx.update(destino,{...dados,...(b.data().configuracaoGuiada&&!nova.configuracaoGuiada?{configuracaoGuiada:deleteField()}: {})});
+  }else{
+   tx.set(destino,{...dados,serieId:item.serieId,versao:item.versaoDestino,origemVersaoId:item.origem.id,estado:'rascunho',criadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:nome});
+  }
+ });
+ return item.destinoId;
 }
