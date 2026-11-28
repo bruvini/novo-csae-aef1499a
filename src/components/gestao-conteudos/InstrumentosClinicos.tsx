@@ -13,6 +13,7 @@ import { ehNHB, ehProtocolo, criarNovaVersao, obterInstrumento, listarInstrument
 import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
+import MigracaoModelosModal from './MigracaoModelosModal';
 import ImagemApoioInstrumento from './ImagemApoioInstrumento';
 import {imagemApoio} from '@/utils/imagemInstrumento';
 import { nhbsGuiado, modeloGuiado, modeloGuiadoConfigurado } from '@/domain/instrumentosClinicos/modelosGuiados';
@@ -45,6 +46,7 @@ export default function InstrumentosClinicos() {
   const [motor,setMotor]=useState('todos');
   const [mostrarHistorico,setMostrarHistorico]=useState(false);
   const [formOpen,setFormOpen]=useState(false);
+  const [migracaoOpen,setMigracaoOpen]=useState(false);
   const [edicao,setEdicao]=useState<InstrumentoRegistro | null>(null);
   const [visualizacao,setVisualizacao]=useState<InstrumentoRegistro | null>(null);
   const [busy,setBusy]=useState(false);
@@ -121,7 +123,7 @@ export default function InstrumentosClinicos() {
         <h3 className="text-xl font-semibold text-csae-green-800 flex items-center gap-2"><Calculator className="w-5 h-5"/> Escalas e Calculadoras</h3>
         <p className="text-sm text-muted-foreground">Cadastro administrativo de questionários pontuados e cálculos numéricos e temporais. A aplicação nas consultas será uma entrega posterior.</p>
       </div>
-      <Button disabled={abrindoNovo} onClick={()=>void abrirNovo()}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={loading||busy||abrindoNovo||formOpen} onClick={()=>setMigracaoOpen(true)}><RotateCcw className="mr-2 w-4 h-4"/> Atualizar modelos disponíveis</Button><Button disabled={abrindoNovo||migracaoOpen} onClick={()=>void abrirNovo()}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button></div>
     </div>
     <div className="rounded-xl border bg-slate-50/50 p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -215,6 +217,7 @@ export default function InstrumentosClinicos() {
         ))}
       </div>
     </div>
+    <MigracaoModelosModal open={migracaoOpen} onOpenChange={setMigracaoOpen} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onConcluir={async()=>{setEstado('rascunho');setBusca('');setProtocoloId('todos');setNhbId('todos');setRevisao('todos');setMotor('todos');setMostrarHistorico(false);if(!await carregar())throw Error('Falha na atualização do catálogo.');}}/>
     <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao} registros={registros}
       protocolos={protocolos} nhbs={nhbs} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onSaved={()=>void carregar()}/>
     <Dialog open={!!acaoPendente} onOpenChange={v=>{if(!v&&!busy)setAcaoPendente(null);}}>
