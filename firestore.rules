@@ -725,18 +725,13 @@ service cloud.firestore {
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.criadoPorUid == request.auth.uid
         && request.resource.data.atualizadoPorUid == request.auth.uid;
+      // As listas de chaves alteráveis preservam integralmente a definição nas transições.
+      // Revalidar o documento completo somente ao editar rascunho: evita o limite de 1000
+      // expressões do Firestore sem remover autorização ou a imutabilidade de conteúdo.
       allow update: if canManageContent()
-        && resource.data.estado in ['rascunho', 'publicado', 'arquivado']
-        && validInstrumentoClinico(request.resource.data)
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.atualizadoPorUid == request.auth.uid
-        && request.resource.data.criadoEm == resource.data.criadoEm
-        && request.resource.data.criadoPorUid == resource.data.criadoPorUid
-        && request.resource.data.criadoPorNome == resource.data.criadoPorNome
-        && request.resource.data.serieId == resource.data.serieId
-        && request.resource.data.versao == resource.data.versao
-        && request.resource.data.origemVersaoId == resource.data.origemVersaoId
-        && (!(resource.data.tipoMotor == 'classificador_criterios' || request.resource.data.tipoMotor == 'classificador_criterios') || request.resource.data.tipoMotor == resource.data.tipoMotor)
+        && boundedString(request.resource.data.atualizadoPorNome, 180)
         && (
           (resource.data.estado == 'rascunho' && request.resource.data.estado == 'rascunho'
             && !('publicadoEm' in request.resource.data)
@@ -745,7 +740,9 @@ service cloud.firestore {
               'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
-            ]))
+            ])
+            && (!(resource.data.tipoMotor == 'classificador_criterios' || request.resource.data.tipoMotor == 'classificador_criterios') || request.resource.data.tipoMotor == resource.data.tipoMotor)
+            && validInstrumentoClinico(request.resource.data))
           || (resource.data.estado == 'rascunho' && validInstrumentoPublicado(request.resource.data)
             && request.resource.data.publicadoEm == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -755,6 +752,7 @@ service cloud.firestore {
             && request.resource.data.estado == 'arquivado'
             && request.resource.data.arquivadoEm == request.time
             && request.resource.data.arquivadoPorUid == request.auth.uid
+            && boundedString(request.resource.data.arquivadoPorNome,180)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
@@ -763,6 +761,7 @@ service cloud.firestore {
             && request.resource.data.estado == 'publicado'
             && request.resource.data.restauradoEm == request.time
             && request.resource.data.restauradoPorUid == request.auth.uid
+            && boundedString(request.resource.data.restauradoPorNome,180)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'restauradoEm', 'restauradoPorUid', 'restauradoPorNome',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
