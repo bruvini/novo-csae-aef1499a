@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { dataUTC, executarFormula, validarConfiguracaoFormula } from './formulaNumericaTemporal';
 import { configuracaoIdadeGestacional, definicaoFormulaEmBranco, definicaoIdadeGestacional, modeloIdadeGestacionalJaExiste } from './modeloIdadeGestacional';
 import { validarInstrumento, pontuarInstrumento } from '@/utils/instrumentosClinicos';
+import { MODELOS_FORMULA, modelosFormulaDisponiveis, montarModeloFormulaClinica } from './modelosFormulaClinica';
 
 function executar(dum:string,ref:string){
  return executarFormula(configuracaoIdadeGestacional(),{dum,data_referencia:ref},'ig_dum');
@@ -92,4 +93,95 @@ test('fórmula não aceita referências inexistentes, saída incompatível ou op
  assert.ok(validarConfiguracaoFormula(base).length>0);
  base.saidas[0].expressao={tipo:'adicionar_dias',data:'data_inicio',dias:{tipo:'constante',valor:10}};
  assert.ok(validarConfiguracaoFormula(base).some(e=>e.includes('formato')));
+});
+
+const refs=[
+  {id:'p1',tituloSubconjunto:'Protocolo 1',tipoSubconjunto:'Protocolo',volumeProtocolo:1},
+  {id:'p3',tituloSubconjunto:'Protocolo 3',tipoSubconjunto:'Protocolo',volumeProtocolo:3},
+];
+test('lista dinâmica: sete modelos numéricos e temporais com fontes e motor válido',()=>{
+ assert.deepEqual(MODELOS_FORMULA.map(m=>m.id),[
+   'ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias',
+ ]);
+ for(const mod of MODELOS_FORMULA) {
+   const d=montarModeloFormulaClinica(mod.id,refs);
+   assert.ok(d.configuracaoFormula,d.sigla);
+   assert.deepEqual(validarConfiguracaoFormula(d.configuracaoFormula!,d.modeloOrigemId),[],d.sigla);
+   assert.deepEqual(validarInstrumento(d,false),[],d.sigla);
+   if(mod.id!=='intervalo_dias')assert.deepEqual(validarInstrumento(d,true),[],d.sigla);
+ }
+ assert.ok(validarInstrumento(montarModeloFormulaClinica('intervalo_dias'),true).length>0);
+ assert.equal(modelosFormulaDisponiveis([]).length,7);
+ assert.equal(modelosFormulaDisponiveis([{modeloOrigemId:'ig_usg',sigla:'',titulo:'Outro'}]).length,6);
+ assert.equal(modelosFormulaDisponiveis([{sigla:'IMC-AD',titulo:'IMC antigo'}]).length,6);
+});
+test('USG: IG do laudo, semanas passadas e DPP calculadas corretamente',()=>{
+ const c=montarModeloFormulaClinica('ig_usg').configuracaoFormula!;
+ const r=executarFormula(c,{data_usg:'2026-03-01',ig_usg_semanas:'10',ig_usg_dias:'3',data_referencia:'2026-03-15'},'ig_usg');
+ assert.equal(r.ok,true);
+ if(r.ok){
+   assert.equal(r.resultados[0].texto,'12 semana(s) e 3 dia(s)');
+   assert.equal(r.resultados[1].valor,'2026-09-24');
+ }
+});
+test('USG: valida dias 0–6, semanas inteiras, cronologia e data impossível',()=>{
+ const c=montarModeloFormulaClinica('ig_usg').configuracaoFormula!;
+ const base={data_usg:'2026-03-01',ig_usg_semanas:'10',ig_usg_dias:'3',data_referencia:'2026-03-15'};
+ const falhas=[
+   {data_usg:'2026-03-20'},{ig_usg_dias:'7'},{ig_usg_semanas:'10.5'},
+   {ig_usg_semanas:'46'},{data_usg:'2026-02-30'},
+   {ig_usg_semanas:'45',ig_usg_dias:'6',data_referencia:'2026-04-10'},
+ ];
+ for(const delta of falhas)assert.equal(executarFormula(c,{...base,...delta},'ig_usg').ok,false,JSON.stringify(delta));
+});
+test('USG: rejeita parâmetro de DPP ou fórmula alterados',()=>{
+ const c=montarModeloFormulaClinica('ig_usg').configuracaoFormula!;
+ c.parametros[0].valor=282;
+ assert.ok(validarConfiguracaoFormula(c,'ig_usg').length>0);
+ c.parametros[0].valor=280;
+ if(c.saidas[0].expressao.tipo!=='operacao')throw Error('Expressão inesperada');
+ c.saidas[0].expressao.termos[0]={tipo:'constante',valor:1000};
+ assert.ok(validarConfiguracaoFormula(c,'ig_usg').some(v=>v.includes('modelo USG')));
+});
+test('Comparação DUM x USG: duas IG, duas DPP e diferença não decisória',()=>{
+ const c=montarModeloFormulaClinica('ig_comparar').configuracaoFormula!;
+ const r=executarFormula(c,{
+  dum:'2026-01-01',data_usg:'2026-03-01',ig_usg_semanas:'10',ig_usg_dias:'3',data_referencia:'2026-03-15',
+ },'ig_comparar');
+ assert.equal(r.ok,true);
+ if(!r.ok)return;
+ const v=Object.fromEntries(r.resultados.map(x=>[x.chave,x]));
+ assert.equal(v.ig_dum.texto,'10 semana(s) e 3 dia(s)');
+ assert.equal(v.ig_usg.texto,'12 semana(s) e 3 dia(s)');
+ assert.equal(v.diferenca.valor,14);
+ assert.equal(v.dpp_dum.valor,'2026-10-08');
+ assert.equal(v.dpp_usg.valor,'2026-09-24');
+});
+test('IMC, relação cintura-estatura, PAM e pressão de pulso: somente resultado numérico',()=>{
+ const cases=[
+  ['imc_adulto',{peso_kg:'81',altura_m:'1.8'},{imc:25}],
+  ['rce_adulto',{cintura_cm:'84',estatura_cm:'168'},{rce:0.5}],
+  ['pam_estimada',{pas:'120',pad:'80'},{pam:280/3,pressao_pulso:40}],
+ ] as const;
+ for(const [id,inputs,expected] of cases){
+   const config=montarModeloFormulaClinica(id).configuracaoFormula!;
+   const result=executarFormula(config,inputs,id);
+   assert.equal(result.ok,true,id);
+   if(!result.ok)continue;
+   for(const [key,expectedValue] of Object.entries(expected)){
+     const value=result.resultados.find(r=>r.chave===key)?.valor;
+     assert.ok(Math.abs(Number(value)-expectedValue)<0.00001,id+' '+key);
+   }
+ }
+ const pam=montarModeloFormulaClinica('pam_estimada').configuracaoFormula!;
+ assert.equal(executarFormula(pam,{pas:'80',pad:'120'},'pam_estimada').ok,false);
+ const imc=montarModeloFormulaClinica('imc_adulto').configuracaoFormula!;
+ assert.equal(executarFormula(imc,{peso_kg:'75',altura_m:'0'},'imc_adulto').ok,false);
+});
+test('intervalo de datas corridas conta corretamente e impede ordem inválida',()=>{
+ const c=montarModeloFormulaClinica('intervalo_dias').configuracaoFormula!;
+ const ok=executarFormula(c,{data_inicio:'2026-01-01',data_referencia:'2026-01-11'},'intervalo_dias');
+ assert.equal(ok.ok,true);
+ if(ok.ok)assert.equal(ok.resultados[0].valor,10);
+ assert.equal(executarFormula(c,{data_inicio:'2026-02-01',data_referencia:'2026-01-11'},'intervalo_dias').ok,false);
 });

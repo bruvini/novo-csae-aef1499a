@@ -11,6 +11,15 @@ type E=ConfiguracaoFormulaClinica['entradas'][number];
 type P=ConfiguracaoFormulaClinica['parametros'][number];
 type S=ConfiguracaoFormulaClinica['saidas'][number];
 type Props={config:ConfiguracaoFormulaClinica;onChange:(c:ConfiguracaoFormulaClinica)=>void;modelo?:string};
+const FORMULAS_PADRAO:Record<string,Record<string,string>>={
+  ig_dum: {ig:'Dias corridos entre a DUM e a data de referência, exibidos em semanas e dias.',dpp:'Primeiro dia da DUM + 280 dias.'},
+  ig_usg: {ig:'(Semanas do laudo × 7) + dias do laudo + dias transcorridos desde a USG.',dpp:'Data da USG + [280 − (semanas do laudo × 7 + dias do laudo)] dias.'},
+  ig_comparar: {ig_dum:'Dias corridos entre a DUM e a consulta.',ig_usg:'IG do laudo + dias decorridos desde a USG.',diferenca:'IG-USG menos IG-DUM, em dias. Não implica recomendação automática de redatar.',dpp_dum:'DUM + 280 dias.',dpp_usg:'Data USG + [280 − IG do laudo em dias].'},
+  imc_adulto: {imc:'Peso (kg) ÷ [estatura (m) × estatura (m)].'},
+  rce_adulto: {rce:'Circunferência da cintura (cm) ÷ estatura (cm).'},
+  pam_estimada: {pam:'PAD + (PAS − PAD) ÷ 3.',pressao_pulso:'PAS − PAD.'},
+  intervalo_dias: {intervalo:'Dias corridos entre a data inicial e a data de referência.'},
+};
 function hojeLocal():string {
   const d=new Date();
   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -161,7 +170,7 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
         <div><Label>Unidade</Label><Input value={p.unidade} onChange={e=>params((x,j)=>i===j?{...x,unidade:e.target.value}:x)}/></div>
         <Button type="button" size="icon" variant="ghost" disabled={!!modelo} aria-label="Remover parâmetro" onClick={()=>atual({parametros:config.parametros.filter((_,j)=>i!==j)})}><Trash2 className="w-4 h-4"/></Button>
       </div>)}
-      {modelo==='ig_dum'&&<p className="text-xs text-muted-foreground">No modelo DUM, a referência de 280 dias é fixa para evitar alterações silenciosas da regra de datação. Para outro cálculo, crie um instrumento em branco.</p>}
+      {modelo&&<p className="text-xs text-muted-foreground">Os parâmetros e fórmulas deste modelo validado são protegidos contra alterações silenciosas. Para usar outro método, crie um instrumento em branco e documente as referências.</p>}
     </section>
     <section className="space-y-3">
       <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
@@ -182,8 +191,8 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
               <SelectItem value="numero">Número</SelectItem><SelectItem value="semanas_dias">Semanas e dias</SelectItem><SelectItem value="data">Data</SelectItem>
             </SelectContent></Select></div>
         </div>
-        {modelo==='ig_dum' ?
-          <div className="rounded-md bg-emerald-50 p-3 text-sm">{s.chave==='ig'?'Dias completos da DUM até a data avaliada, convertidos em semanas e dias.':'DUM acrescida de 280 dias corridos.'}</div>:
+        {modelo ?
+          <div className="rounded-md bg-emerald-50 p-3 text-sm">{FORMULAS_PADRAO[modelo]?.[s.chave]??'Cálculo definido pelo modelo. Utilize o simulador para conferir.'}</div>:
           <ExpressaoEditor saida={s} config={config} onChange={x=>saidas((ant,j)=>i===j?x:ant)}/>}
         {s.formato!=='data'&&<div className="grid sm:grid-cols-3 gap-2">
           <div><Label>Mínimo permitido (opcional)</Label><Input type="number" step="any" disabled={!!modelo} value={s.minimo??''} onChange={e=>saidas((x,j)=>i===j?{...x,minimo:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div>
@@ -192,6 +201,7 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
         </div>}
       </div>)}
     </section>
+    {config.restricoes?.length ? <div className="rounded-lg border border-amber-100 bg-amber-50/30 px-3 py-2 space-y-1"><p className="font-medium text-xs">Validações das entradas</p>{config.restricoes.map((r,i)=><p className="text-xs text-muted-foreground" key={i}>{r.mensagem}</p>)}</div> : null}
     <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
       <h3 className="flex gap-2 items-center font-semibold"><FlaskConical className="w-4 h-4"/> Simulador administrativo — sem dados de pacientes</h3>
       <p className="text-xs text-muted-foreground">Insira datas fictícias para conferir os resultados. Os valores não são salvos, nem enviados ao Firestore.</p>
@@ -215,7 +225,7 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
           <p className="text-lg font-semibold">{r.texto}{r.unidade?' '+r.unidade:''}</p>
           {r.alerta&&<p className="text-xs text-amber-700">{r.alerta}</p>}
         </div>)}
-        <p className="text-xs text-muted-foreground">Estimativa cronológica; verificar pertinência clínica, confiabilidade da DUM e eventual datação ecográfica.</p>
+        <p className="text-xs text-muted-foreground">{modelo==='ig_comparar'?'As estimativas são comparadas sem escolher automaticamente o método válido. Avaliar qualidade e data da USG, confiabilidade da DUM e protocolo.':modelo==='ig_usg'?'A projeção da ultrassonografia não define automaticamente a melhor datação obstétrica.':modelo==='ig_dum'?'A datação pela DUM exige avaliação de sua confiabilidade e eventual confronto com exames.':'Resultado matemático simulado: interpretar conforme o protocolo e a avaliação clínica, sem atribuição automática de diagnósticos.'}</p>
       </div>}
     </section>
   </div>;

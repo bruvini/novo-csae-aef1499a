@@ -85,7 +85,7 @@ function urlHTTPSValida(valor: string): boolean {
 }
 export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): string[] {
   const erros: string[] = [];
-  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
+  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
   if (!d.titulo.trim() || d.titulo.length > 180) erros.push('Informe um nome de até 180 caracteres.');
   if (!d.descricao.trim() || d.descricao.length > 1500) erros.push('Informe a finalidade do instrumento (até 1.500 caracteres).');
   if (d.sigla.length > 35 || d.instrucoes.length > 2500) erros.push('Sigla ou instruções excedem o limite.');

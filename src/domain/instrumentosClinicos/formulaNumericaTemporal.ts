@@ -79,6 +79,19 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
   if(!Array.isArray(c.entradas) || c.entradas.length<1 || c.entradas.length>12) return ['Informe de 1 a 12 entradas.'];
   if(!Array.isArray(c.parametros) || c.parametros.length>12) return ['Máximo de 12 parâmetros.'];
   if(!Array.isArray(c.saidas) || c.saidas.length<1 || c.saidas.length>8) return ['Informe de 1 a 8 resultados.'];
+  if(c.restricoes!==undefined) {
+    if(!Array.isArray(c.restricoes) || c.restricoes.length>8) erros.push('No máximo oito restrições são permitidas.');
+    else for(const restricao of c.restricoes) {
+      if(restricao.mensagem?.length>200 || !restricao.mensagem?.trim()) erros.push('Informe uma mensagem curta para cada restrição.');
+      if(restricao.tipo==='data_ordenada') {
+        if(!c.entradas.some(x=>x.chave===restricao.inicio && x.tipo==='data') ||
+           !c.entradas.some(x=>x.chave===restricao.fim && x.tipo==='data')) erros.push('A restrição de datas referencia campos inexistentes.');
+      } else if(restricao.tipo==='numero_maior_igual') {
+        if(!referenciaValida(restricao.maior,c,'numero') || !referenciaValida(restricao.menor,c,'numero'))
+          erros.push('A restrição de números referencia campos inexistentes.');
+      } else erros.push('Tipo de restrição não reconhecido.');
+    }
+  }
   const chaves=new Set<string>();
   for(const campo of [...c.entradas,...c.parametros,...c.saidas]) {
     if(!CHAVE.test(campo.chave) || chaves.has(campo.chave)) erros.push('Chaves inválidas ou repetidas em entradas, parâmetros ou saídas.');
@@ -90,6 +103,7 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
     if(!entrada.obrigatorio) erros.push('As entradas de fórmula precisam ser obrigatórias nesta versão.');
     if(entrada.minimo!==undefined && (!Number.isFinite(entrada.minimo) || Math.abs(entrada.minimo)>1_000_000)) erros.push('Limite mínimo inválido.');
     if(entrada.maximo!==undefined && (!Number.isFinite(entrada.maximo) || Math.abs(entrada.maximo)>1_000_000)) erros.push('Limite máximo inválido.');
+    if(entrada.minimo!==undefined && entrada.maximo!==undefined && entrada.minimo>entrada.maximo) erros.push('Limites de entrada invertidos.');
   }
   for(const parametro of c.parametros) {
     if(!Number.isFinite(parametro.valor) || Math.abs(parametro.valor)>1_000_000 || parametro.unidade.length>50)
@@ -105,6 +119,40 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
     if(saida.maximo!==undefined && (!Number.isFinite(saida.maximo) || saida.formato==='data')) erros.push('Limite máximo incompatível.');
     if(saida.minimo!==undefined && saida.maximo!==undefined && saida.minimo>saida.maximo)
       erros.push('Limites da saída estão invertidos.');
+  }
+  if(modelo==='ig_usg') {
+    const entradas=[
+      ['data_usg','data'],['ig_usg_semanas','inteiro'],['ig_usg_dias','inteiro'],['data_referencia','data'],
+    ];
+    const fontesOk=entradas.every(([chave,tipo])=>c.entradas.some(v=>v.chave===chave && v.tipo===tipo));
+    const parametro=c.parametros.find(p=>p.chave==='duracao_gestacao_dias');
+    const ig=c.saidas.find(s=>s.chave==='ig'), dpp=c.saidas.find(s=>s.chave==='dpp');
+    const dataOrdenada=c.restricoes?.some(r=>r.tipo==='data_ordenada' && r.inicio==='data_usg' && r.fim==='data_referencia');
+    const igExpr={tipo:'operacao',operador:'somar',termos:[
+      {tipo:'operacao',operador:'multiplicar',termos:[{tipo:'entrada_numerica',chave:'ig_usg_semanas'},{tipo:'constante',valor:7}]},
+      {tipo:'entrada_numerica',chave:'ig_usg_dias'},
+      {tipo:'diferenca_dias',inicio:'data_usg',fim:'data_referencia'},
+    ]};
+    const dppExpr={tipo:'adicionar_dias',data:'data_usg',dias:{
+      tipo:'operacao',operador:'subtrair',termos:[
+        {tipo:'parametro_numerico',chave:'duracao_gestacao_dias'},
+        {tipo:'operacao',operador:'somar',termos:[
+          {tipo:'operacao',operador:'multiplicar',termos:[{tipo:'entrada_numerica',chave:'ig_usg_semanas'},{tipo:'constante',valor:7}]},
+          {tipo:'entrada_numerica',chave:'ig_usg_dias'},
+        ]},
+      ],
+    }};
+    const stable=(value:unknown):string=>{
+      if(Array.isArray(value))return '['+value.map(stable).join(',')+']';
+      if(value&&typeof value==='object')return '{'+Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>JSON.stringify(key)+':'+stable(v)).join(',')+'}';
+      return JSON.stringify(value) ?? 'undefined';
+    };
+    if(!fontesOk || c.entradas.length!==4 || c.parametros.length!==1 || parametro?.valor!==280 ||
+       !dataOrdenada || c.saidas.length!==2 || !ig || ig.formato!=='semanas_dias' || ig.minimo!==0 || ig.maximo!==315 ||
+       stable(ig.expressao)!==stable(igExpr) || !dpp || dpp.formato!=='data' || stable(dpp.expressao)!==stable(dppExpr) ||
+       c.entradas.find(x=>x.chave==='ig_usg_dias')?.minimo!==0 || c.entradas.find(x=>x.chave==='ig_usg_dias')?.maximo!==6 ||
+       c.entradas.find(x=>x.chave==='ig_usg_semanas')?.minimo!==0 || c.entradas.find(x=>x.chave==='ig_usg_semanas')?.maximo!==45
+    ) erros.push('Preserve as regras de datação do modelo USG: semanas, dias (0–6), data do exame e 280 dias.');
   }
   if(modelo==='ig_dum') {
     const dum=c.entradas.find(e=>e.chave==='dum'&&e.tipo==='data');
@@ -162,6 +210,10 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
         return {ok:false,erros:[`Valor fora dos limites: ${campo.titulo}.`]};
       entradas[campo.chave]={tipo:'numero',valor};
     }
+  }
+  for(const restricao of c.restricoes??[]) {
+    if(restricao.tipo==='data_ordenada' && entradas[restricao.inicio].valor>entradas[restricao.fim].valor) return {ok:false,erros:[restricao.mensagem]};
+    if(restricao.tipo==='numero_maior_igual' && entradas[restricao.maior].valor<entradas[restricao.menor].valor) return {ok:false,erros:[restricao.mensagem]};
   }
   const parametros=new Map(c.parametros.map(p=>[p.chave,p.valor]));
   try {

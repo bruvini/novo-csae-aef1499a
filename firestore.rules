@@ -609,11 +609,12 @@ service cloud.firestore {
     function validConfiguracaoFormula(data) {
       return data is map
         && data.keys().hasAll(['versaoEsquema', 'entradas', 'parametros', 'saidas'])
-        && data.keys().hasOnly(['versaoEsquema', 'entradas', 'parametros', 'saidas'])
+        && data.keys().hasOnly(['versaoEsquema', 'entradas', 'parametros', 'saidas', 'restricoes'])
         && data.versaoEsquema == 1
         && data.entradas is list && data.entradas.size() > 0 && data.entradas.size() <= 12
         && data.parametros is list && data.parametros.size() <= 12
-        && data.saidas is list && data.saidas.size() > 0 && data.saidas.size() <= 8;
+        && data.saidas is list && data.saidas.size() > 0 && data.saidas.size() <= 8
+        && (!('restricoes' in data) || (data.restricoes is list && data.restricoes.size() <= 8));
     }
 
     function validInstrumentoClinico(data) {
@@ -635,7 +636,7 @@ service cloud.firestore {
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
         && (!('modeloOrigemId' in data)
-          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum'])
+          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum', 'ig_usg', 'ig_comparar', 'imc_adulto', 'rce_adulto', 'pam_estimada', 'intervalo_dias'])
         && boundedString(data.titulo, 180) && data.titulo.size() > 0
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
