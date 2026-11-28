@@ -1,3 +1,4 @@
+import { validarGuiado, modeloGuiado, nhbsGuiado } from '@/domain/instrumentosClinicos/modelosGuiados';
 import { validarCurva, nhbsCurva } from '@/domain/instrumentosClinicos/curvasOMS';
 import { validarTabela, nhbsTabela } from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { validarClassificador, nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
@@ -88,7 +89,7 @@ function urlHTTPSValida(valor: string): boolean {
 }
 export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): string[] {
   const erros: string[] = [];
-  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias','criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas','tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar','curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
+  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum','ig_usg','ig_comparar','imc_adulto','rce_adulto','pam_estimada','intervalo_dias','criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas','tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar','curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'].includes(d.modeloOrigemId) && !modeloGuiado(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
   if (!d.titulo.trim() || d.titulo.length > 180) erros.push('Informe um nome de até 180 caracteres.');
   if (!d.descricao.trim() || d.descricao.length > 1500) erros.push('Informe a finalidade do instrumento (até 1.500 caracteres).');
   if (d.sigla.length > 35 || d.instrucoes.length > 2500) erros.push('Sigla ou instruções excedem o limite.');
@@ -104,6 +105,11 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   });
   if (!dataISOValida(d.ultimaRevisaoCientifica) || !dataISOValida(d.proximaRevisaoCientifica))
     erros.push('Datas de revisão devem ser datas válidas.');
+  if(d.configuracaoGuiada!==undefined || modeloGuiado(d.modeloOrigemId)){
+    if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined||d.configuracaoClassificador!==undefined||d.configuracaoTabela!==undefined||d.configuracaoCurva!==undefined) erros.push('Método guiado não aceita configuração de outro motor.');
+    erros.push(...validarGuiado(d.configuracaoGuiada,d.modeloOrigemId,d.tipoMotor));
+    return [...new Set(erros)];
+  }
   if(d.tipoMotor==='curva_percentil'){
     if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined||d.configuracaoClassificador!==undefined||d.configuracaoTabela!==undefined) erros.push('Curva não aceita configuração de outro motor.');
     if(d.modeloOrigemId&&d.modeloOrigemId!=='curva_oms_'+d.configuracaoCurva?.indicador) erros.push('Indicador incompatível com o modelo.');
@@ -197,7 +203,7 @@ export function filtrarInstrumentos(
   return todos.filter(item => {
     if (busca && !normalizar(`${item.titulo} ${item.sigla} ${item.descricao}`).includes(busca)) return false;
     if (filtros.protocoloId && !item.protocoloIds.includes(filtros.protocoloId)) return false;
-    if (filtros.nhbId && ![...item.faixas.flatMap(f=>f.nhbIds),...(item.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(item.configuracaoClassificador),...nhbsTabela(item.configuracaoTabela),...nhbsCurva(item.configuracaoCurva)].includes(filtros.nhbId)) return false;
+    if (filtros.nhbId && ![...item.faixas.flatMap(f=>f.nhbIds),...(item.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(item.configuracaoClassificador),...nhbsTabela(item.configuracaoTabela),...nhbsCurva(item.configuracaoCurva),...nhbsGuiado(item.configuracaoGuiada)].includes(filtros.nhbId)) return false;
     if (filtros.motor && item.tipoMotor!==filtros.motor) return false;
     if (filtros.estado && item.estado !== filtros.estado) return false;
     if (filtros.revisao && revisarSituacao(item.proximaRevisaoCientifica) !== filtros.revisao) return false;

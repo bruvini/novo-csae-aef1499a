@@ -1351,3 +1351,23 @@ test('tabela com idade automática: versão publicada preservada e rascunho atua
  await assertFails(updateDoc(ref,{configuracaoTabela:{...c,idadeAutomatica},atualizadoEm:serverTimestamp()}));
  await assertSucceeds(updateDoc(nova,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
 });
+
+test('métodos guiados: cadastro, motor, identidade fixa e imutabilidade',async()=>{
+ const uid='gestor-guiado';await seedProfile(uid,'Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ await seedProfile('enfermeiro-guiado','Liberado',{paginasPermitidas:['ProcessoEnfermagem']});
+ const gestor=environment.authenticatedContext(uid).firestore(),outro=environment.authenticatedContext('enfermeiro-guiado').firestore();
+ const id='modelo_guiado_glasgow_adulto',ref=doc(gestor,'instrumentosClinicos',id);
+ const c={versaoEsquema:1,metodo:'guiado_glasgow_adulto',nhbIds:[]};
+ const dados={titulo:'Glasgow teste',sigla:'GCS',descricao:'Teste',instrucoes:'',tipoMotor:'questionario_pontuado',modeloOrigemId:'guiado_glasgow_adulto',configuracaoGuiada:c,protocoloIds:['p'],fontes:[{id:'f',tipo:'protocolo',titulo:'Teste',url:'',anoOuVersao:'',observacoes:''}],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',serieId:id,versao:1,origemVersaoId:'',estado:'rascunho',criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:'Gestor',atualizadoPorUid:uid,atualizadoPorNome:'Gestor'};
+ await assertFails(setDoc(doc(outro,'instrumentosClinicos',id),dados));
+ await assertFails(setDoc(ref,{...dados,tipoMotor:'formula_numerica'}));
+ await assertFails(setDoc(ref,{...dados,configuracaoGuiada:{...c,metodo:'guiado_push'}}));
+ await assertFails(setDoc(ref,{...dados,configuracaoGuiada:{...c,script:'x'}}));
+ await assertFails(setDoc(ref,{...dados,configuracaoCurva:{}}));
+ await assertSucceeds(setDoc(ref,dados));
+ await assertSucceeds(updateDoc(ref,{configuracaoGuiada:{...c,nhbIds:['nhb1']},atualizadoEm:serverTimestamp()}));
+ await assertFails(getDoc(doc(outro,'instrumentosClinicos',id)));
+ await assertSucceeds(updateDoc(ref,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+ await assertFails(updateDoc(ref,{'configuracaoGuiada.nhbIds':[],atualizadoEm:serverTimestamp()}));
+ await assertFails(deleteDoc(ref));
+});

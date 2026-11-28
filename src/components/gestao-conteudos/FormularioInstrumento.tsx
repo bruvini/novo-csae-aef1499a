@@ -16,6 +16,8 @@ import EditorFormulaNumerica from './EditorFormulaNumerica';
 import EditorClassificador from './EditorClassificador';
 import EditorTabelaReferencia from './EditorTabelaReferencia';
 import EditorCurvaOMS from './EditorCurvaOMS';
+import EditorModeloGuiado from './EditorModeloGuiado';
+import {modelosGuiadosDisponiveis,montarModeloGuiado,nhbsGuiado} from '@/domain/instrumentosClinicos/modelosGuiados';
 import {modelosCurvaDisponiveis,montarModeloCurva} from '@/domain/instrumentosClinicos/modelosCurvaOMS';
 import {nhbsCurva} from '@/domain/instrumentosClinicos/curvasOMS';
 import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, atualizarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
@@ -45,6 +47,7 @@ function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
     ...(reg.configuracaoClassificador ? {configuracaoClassificador:structuredClone(reg.configuracaoClassificador)} : {}),
     ...(reg.configuracaoTabela ? {configuracaoTabela:structuredClone(reg.configuracaoTabela)} : {}),
     ...(reg.configuracaoCurva ? {configuracaoCurva:structuredClone(reg.configuracaoCurva)} : {}),
+    ...(reg.configuracaoGuiada ? {configuracaoGuiada:structuredClone(reg.configuracaoGuiada)} : {}),
     protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
     perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
     faixas: reg.faixas.map(f => ({ ...f, nhbIds: [...f.nhbIds] })),
@@ -106,6 +109,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const modelosCriterios=useMemo(()=>modelosClassificadorDisponiveis(registros),[registros]);
   const modelosTabelas=useMemo(()=>modelosTabelaDisponiveis(registros),[registros]);
   const modelosCurvas=useMemo(()=>modelosCurvaDisponiveis(registros),[registros]);
+  const modelosGuiados=useMemo(()=>modelosGuiadosDisponiveis(registros),[registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -116,7 +120,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId) || modelosCurvas.some(m=>m.id===dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId) || modelosCurvas.some(m=>m.id===dados.modeloOrigemId) || modelosGuiados.some(m=>m.id===dados.modeloOrigemId))) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -126,7 +130,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
     if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
         dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) ||
-        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id)) || nhbsTabela(dados.configuracaoTabela).some(id=>!nhbs.some(n=>n.id===id)) || nhbsCurva(dados.configuracaoCurva).some(id=>!nhbs.some(n=>n.id===id))) {
+        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id)) || nhbsTabela(dados.configuracaoTabela).some(id=>!nhbs.some(n=>n.id===id)) || nhbsCurva(dados.configuracaoCurva).some(id=>!nhbs.some(n=>n.id===id)) || nhbsGuiado(dados.configuracaoGuiada).some(id=>!nhbs.some(n=>n.id===id))) {
       toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
     }
     setOcupado(true);
@@ -172,7 +176,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
                 </SelectContent>
               </Select>
             ) : <p className="rounded-md bg-white border p-3 text-sm text-emerald-900">Todos os oito modelos já constam no catálogo, inclusive rascunhos. Você ainda pode cadastrar instrumentos novos do zero.</p>}
-            {dados.tipoMotor==='questionario_pontuado' && dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
+            {dados.tipoMotor==='questionario_pontuado' && !dados.configuracaoGuiada && dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
               <p className="font-semibold text-emerald-900">Modelo carregado: {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.nome ?? dados.sigla}</p>
               <p>Confira protocolos vinculados, fontes, parâmetros e interpretações antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
               {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso && <p className="text-amber-800 font-medium">{disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso}</p>}
@@ -196,14 +200,14 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               </Select>:
               <p className="rounded-md bg-white p-2 text-sm text-blue-900">Todos os modelos numéricos e temporais desta primeira seleção já estão cadastrados.</p>}
             <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoFormulaEmBranco())}>Nova fórmula em branco</Button>
-            {dados.tipoMotor==='formula_numerica'&&dados.modeloOrigemId&&<p className="text-xs font-medium text-blue-900">Modelo selecionado: {dados.titulo}. Revise fontes, protocolos e simule antes de salvar.</p>}
+            {dados.tipoMotor==='formula_numerica'&&!dados.configuracaoGuiada&&dados.modeloOrigemId&&<p className="text-xs font-medium text-blue-900">Modelo selecionado: {dados.titulo}. Revise fontes, protocolos e simule antes de salvar.</p>}
           </div>}
           {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Classificação por critérios clínicos</p><Badge variant="secondary">{modelosCriterios.length} modelo(s) por cadastrar</Badge></div>
             <p className="text-xs text-muted-foreground">Combine achados com condições E/OU e prioridades. Modelos são pontos de partida para revisão clínica; não são publicados automaticamente.</p>
             {modelosCriterios.length>0?<Select value={modelosCriterios.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloClassificador(id as IdModeloClassificador,protocolos))}><SelectTrigger aria-label="Escolher modelo de critérios"><SelectValue placeholder="Selecionar modelo de classificação"/></SelectTrigger><SelectContent>{modelosCriterios.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
             <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoClassificadorVazio())}>Novo classificador em branco</Button>
-            {dados.tipoMotor==='classificador_criterios'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira critérios, fontes e simule antes de publicar.</p>}
+            {dados.tipoMotor==='classificador_criterios'&&!dados.configuracaoGuiada&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira critérios, fontes e simule antes de publicar.</p>}
           </section>}
           {!edicao&&<section className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Tabela de referência clínica</p><Badge variant="secondary">{modelosTabelas.length} modelo(s) por cadastrar</Badge></div>
@@ -213,6 +217,12 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             {dados.tipoMotor==='tabela_referencia'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira a população, limites e fontes.</p>}
           </section>}
           {!edicao&&<section className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3"><div className="flex justify-between flex-wrap gap-2"><p className="font-semibold text-sm">Curvas, percentis e escores-z</p><Badge variant="secondary">{modelosCurvas.length} modelo(s) por cadastrar</Badge></div><p className="text-xs text-muted-foreground">OMS 2006 · população menor de 5 anos (PC até 2 anos incompletos). Bases oficiais congeladas, sem editar parâmetros normativos. Selecione um indicador.</p>{modelosCurvas.length>0?<Select value={modelosCurvas.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloCurva(id,protocolos))}><SelectTrigger aria-label="Escolher curva OMS"><SelectValue placeholder="Selecionar curva"/></SelectTrigger><SelectContent>{modelosCurvas.map(m=><SelectItem value={m.id} key={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos OMS iniciais estão cadastrados.</p>}</section>}
+          {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Modelos clínicos complementares</p><Badge variant="secondary">{modelosGuiados.length} por cadastrar</Badge></div>
+            <p className="text-xs text-muted-foreground">Métodos guiados dos motores existentes, com lógica científica versionada: cardiovascular, função renal, dor, Glasgow, feridas, queimaduras, puericultura, gestação e saúde mental. HEARTS/PREVENT registram resultado externo, não calculam localmente.</p>
+            {modelosGuiados.length>0?<Select value={modelosGuiados.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloGuiado(id,protocolos))}><SelectTrigger aria-label="Escolher modelo clínico complementar"><SelectValue placeholder="Selecionar modelo clínico complementar"/></SelectTrigger><SelectContent>{modelosGuiados.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volumes.join(', ')}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos complementares já constam do catálogo.</p>}
+            {dados.configuracaoGuiada&&<p className="text-xs font-medium">Modelo selecionado: {dados.titulo}. Revise as fontes, NHBs e teste casos fictícios antes de publicar.</p>}
+          </section>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
@@ -262,7 +272,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           </section>
 
           {edicao&&dados.tipoMotor==='tabela_referencia'&&['tabela_fr_pediatrica','tabela_anemia_infantil'].includes(dados.modeloOrigemId??'')&&!dados.configuracaoTabela?.idadeAutomatica&&<div className="rounded border border-teal-200 bg-teal-50 p-3 space-y-2"><p className="font-semibold text-sm">Modelo científico atualizado disponível</p><p className="text-xs">Carregar a atualização neste rascunho substitui as faixas, a interpretação e os vínculos NHB do modelo. Revise as sugestões, fontes e datas antes de publicar. A versão anterior permanece preservada.</p><Button type="button" variant="outline" onClick={()=>{if(window.confirm('Substituir a configuração e revisar novamente as NHBs neste rascunho?'))setDados(atualizarModeloTabela(dados));}}>Carregar atualização do modelo</Button></div>}
-          {dados.tipoMotor==='questionario_pontuado'?<>
+          {dados.configuracaoGuiada?<EditorModeloGuiado config={dados.configuracaoGuiada} motor={dados.tipoMotor} onChange={v=>atualizar('configuracaoGuiada',v)} nhbs={nhbs}/>:dados.tipoMotor==='questionario_pontuado'?<>
           <section className="space-y-3">
             <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
               <h3 className="font-semibold">4. Perguntas e alternativas</h3>

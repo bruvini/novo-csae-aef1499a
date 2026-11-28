@@ -43,6 +43,7 @@ function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
     ...(r.configuracaoClassificador ? {configuracaoClassificador:r.configuracaoClassificador} : {}),
     ...(r.configuracaoTabela ? {configuracaoTabela:r.configuracaoTabela} : {}),
     ...(r.configuracaoCurva ? {configuracaoCurva:r.configuracaoCurva} : {}),
+    ...(r.configuracaoGuiada ? {configuracaoGuiada:r.configuracaoGuiada} : {}),
     protocoloIds: r.protocoloIds, fontes: r.fontes,
     perguntas: r.perguntas, faixas: r.faixas,
     ultimaRevisaoCientifica: r.ultimaRevisaoCientifica,
