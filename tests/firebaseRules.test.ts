@@ -227,6 +227,24 @@ test('modelos numéricos USG e comparação: gestor salva e publica, permissões
     await assertFails(updateDoc(documento,{titulo:'Adulterado',atualizadoEm:serverTimestamp()}));
   }
 });
+test('interpretações de fórmulas: Firestore aceita faixas do IMC e mantém imutabilidade de publicação', async()=>{
+  await seedProfile('gestor-imc','Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+  await seedProfile('nao-gestor-imc','Liberado',{paginasPermitidas:['ProcessoEnfermagem']});
+  const gestor=environment.authenticatedContext('gestor-imc').firestore();
+  const outro=environment.authenticatedContext('nao-gestor-imc').firestore();
+  const instrumento=montarModeloFormulaClinica('imc_adulto',[{id:'volume-1',tituloSubconjunto:'Protocolo 1',tipoSubconjunto:'Protocolo',volumeProtocolo:1}]);
+  const cadastro={
+    ...instrumento,serieId:'imc_adulto',versao:1,origemVersaoId:'',estado:'rascunho',
+    criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:'gestor-imc',
+    criadoPorNome:'Gestor',atualizadoPorUid:'gestor-imc',atualizadoPorNome:'Gestor',
+  };
+  const refImc=doc(gestor,'instrumentosClinicos','imc_adulto');
+  await assertFails(setDoc(doc(outro,'instrumentosClinicos','imc_adulto'),cadastro));
+  await assertSucceeds(setDoc(refImc,cadastro));
+  await assertSucceeds(updateDoc(refImc,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+  await assertFails(updateDoc(refImc,{'configuracaoFormula.interpretacoes':[],atualizadoEm:serverTimestamp()}));
+  await assertFails(deleteDoc(refImc));
+});
 test('regras do catálogo aceitam natureza diagnóstica homologada e rejeitam valores inventados', async () => {
   await seedProfile('gestor-catalogo', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
   const db = environment.authenticatedContext('gestor-catalogo').firestore();

@@ -109,7 +109,8 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     }
     // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
     if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
-        dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id)))) {
+        dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) ||
+        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id)))) {
       toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
     }
     setOcupado(true);
@@ -128,14 +129,15 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const dominio=dominioPontuacao(dados.perguntas);
   return (
     <Dialog open={open} onOpenChange={v=>!ocupado&&onOpenChange(v)}>
-      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-w-5xl max-h-[92vh] flex-col overflow-hidden p-0 gap-0">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-3">
           <DialogTitle>{edicao?'Editar instrumento (rascunho)':'Cadastrar instrumento clínico'}</DialogTitle>
           <DialogDescription>
             Gestão de Conteúdos · Questionários pontuados ou cálculos numéricos e temporais. A aplicação durante consultas será integrada em etapa posterior.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-6 py-2">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6" data-instrumento-scroll>
+          <div className="space-y-6 py-2">
           {!edicao && <div className="space-y-3 rounded-lg bg-emerald-50 border border-emerald-100 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -295,11 +297,13 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           </>:dados.configuracaoFormula?
             <EditorFormulaNumerica config={dados.configuracaoFormula}
               modelo={dados.modeloOrigemId}
+              nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
             :<p className="text-sm text-red-600">Configuração de fórmula ausente.</p>}
 
+          </div>
         </div>
-        <div className="sticky bottom-0 bg-white border-t py-3 flex flex-wrap justify-end gap-2">
+        <div className="shrink-0 border-t bg-white px-6 py-3 flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" disabled={ocupado} onClick={()=>onOpenChange(false)}>Cancelar</Button>
           <Button type="button" variant="secondary" disabled={ocupado} onClick={()=>void salvar(false)}><Save className="h-4 w-4 mr-2"/> Salvar rascunho</Button>
           <Button type="button" disabled={ocupado} onClick={()=>void salvar(true)}><Send className="h-4 w-4 mr-2"/> Publicar versão</Button>

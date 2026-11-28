@@ -609,12 +609,13 @@ service cloud.firestore {
     function validConfiguracaoFormula(data) {
       return data is map
         && data.keys().hasAll(['versaoEsquema', 'entradas', 'parametros', 'saidas'])
-        && data.keys().hasOnly(['versaoEsquema', 'entradas', 'parametros', 'saidas', 'restricoes'])
+        && data.keys().hasOnly(['versaoEsquema', 'entradas', 'parametros', 'saidas', 'restricoes', 'interpretacoes'])
         && data.versaoEsquema == 1
         && data.entradas is list && data.entradas.size() > 0 && data.entradas.size() <= 12
         && data.parametros is list && data.parametros.size() <= 12
         && data.saidas is list && data.saidas.size() > 0 && data.saidas.size() <= 8
-        && (!('restricoes' in data) || (data.restricoes is list && data.restricoes.size() <= 8));
+        && (!('restricoes' in data) || (data.restricoes is list && data.restricoes.size() <= 8))
+        && (!('interpretacoes' in data) || (data.interpretacoes is list && data.interpretacoes.size() <= 40));
     }
 
     function validInstrumentoClinico(data) {

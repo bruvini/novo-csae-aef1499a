@@ -69,3 +69,21 @@ Datação obstétrica:
 Referências complementares: Ministério da Saúde — Linha de Cuidado da Obesidade no Adulto e PCDT de Sobrepeso e Obesidade (2024); artigo sobre obesidade central em Florianópolis publicado na Revista Brasileira de Epidemiologia; NCBI Bookshelf — Physiology, Mean Arterial Pressure.
 
 O simulador administrativo não persiste respostas e não acessa dados de pacientes. A integração dos instrumentos ao Processo de Enfermagem requer etapa própria, com vínculo da versão aplicada ao registro clínico.
+
+## Faixas de interpretação dos resultados (novembro/2026)
+
+O motor numérico aceita o campo **`configuracaoFormula.interpretacoes`** opcional, preservando integralmente os instrumentos já publicados sem esse campo. Cada faixa:
+- aponta para uma **saída numérica** (`chaveSaida`), define mínimo inclusivo e máximo exclusivo, nome, significado e sinalização `normal`, `alterado` ou `atencao`;
+- pode sugerir NHBs para avaliação, sem marcá-las automaticamente;
+- deve ser baseada em referência científica indicada nas fontes do instrumento;
+- é comparada ao **valor exato antes do arredondamento de exibição**; lacunas são exibidas como ausência de interpretação, nunca como normalidade automática;
+- é validada contra limites invertidos, faixas sobrepostas, saídas inexistentes e campos inválidos.
+
+**Exemplos pré-configurados no cadastro administrativo:**
+- **IMC de adultos não gestantes:** baixo peso <18,5; eutrofia [18,5,25); sobrepeso [25,30); obesidade I [30,35); obesidade II [35,40); obesidade III ≥40 kg/m². Fonte: Ministério da Saúde, Linha de Cuidado da Obesidade no Adulto. Esses limites **não são usados para gestantes, crianças, adolescentes ou idosos**.
+- **Relação cintura-estatura:** abaixo de 0,4 exige interpretação contextual; [0,4,0,5) sem risco aumentado indicado por esta relação; [0,5,0,6) adiposidade central aumentada; ≥0,6 elevada, de acordo com NICE NG246. Aplicar com cautela e considerando diferenças individuais.
+- **PAM estimada, pressão de pulso, IG/DPP e intervalo de dias:** exibem valores, sem sinalizar normalidade por critérios universais inexistentes ou dependentes do contexto. Faixas específicas só podem ser cadastradas mediante revisão e fonte aplicável.
+
+**Padronização de unidades:** tanto IMC quanto relação cintura-estatura pedem **estatura em centímetros**. A fórmula interna do IMC converte a medida por `peso_kg*10000/(estatura_cm*estatura_cm)`. O sistema aceita `.` e `,` como separador decimal, sem separador de milhares, quando pertinente. Saídas numéricas aparecem em pt-BR com duas casas; a classificação usa valor não arredondado.
+
+**Usabilidade:** o modal administrativo usa área de conteúdo rolável própria com ações em rodapé fora do fluxo de rolagem; após simular, o resultado é trazido para a área visível. As referências são cadastradas separadamente das constantes da fórmula. A visualização do instrumento inclui as faixas definidas e as fontes.
