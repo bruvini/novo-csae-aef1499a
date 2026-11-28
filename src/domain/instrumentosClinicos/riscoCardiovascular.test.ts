@@ -14,3 +14,10 @@ test('PREVENT base 10 anos: perfil de referência, elegibilidade e monotonicidad
  assert.ok(Math.abs(calcularPrevent(e)!.ascvd-100/(1+Math.exp(3.819975)))<1e-10);
  assert.ok(calcularPrevent({...e,tabagismo:true})!.ascvd>calcularPrevent(e)!.ascvd);assert.equal(calcularPrevent({...e,idade:80}),null);
 });
+
+test('PREVENT: casos externos da suíte preventr (base, 10 anos, perfil de referência)',()=>{
+ const e={idade:50,sexo:'f' as const,ct:200,hdl:45,pas:160,tfge:90,diabetes:true,tabagismo:false,antihtn:true,statin:false};
+ const f=calcularPrevent(e)!,m=calcularPrevent({...e,sexo:'m'})!;
+ assert.equal(f.cvd.toFixed(1),'14.7');assert.equal(f.ascvd.toFixed(1),'9.2');
+ assert.equal(m.cvd.toFixed(1),'16.3');assert.equal(m.ascvd.toFixed(1),'10.2');
+});

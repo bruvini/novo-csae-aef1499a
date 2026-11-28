@@ -230,22 +230,23 @@ function calcular(m:ModeloGuiado,e:Record<string,Valor>,cfg?:ConfiguracaoGuiada)
 }
 export function executarGuiado(config:unknown,motor:TipoInstrumentoClinico,entradas:Record<string,unknown>):RetornoGuiado{
  const p=schema.safeParse(config);if(!p.success||validarGuiado(config,p.data.metodo,motor).length)return invalido('Configuração inválida.');
- const m=modeloGuiado(p.data.metodo,p.data.versaoEsquema)!;const e:Record<string,Valor>={};
+ const configValidada=p.data as ConfiguracaoGuiada;
+ const m=modeloGuiado(configValidada.metodo,configValidada.versaoEsquema)!;const e:Record<string,Valor>={};
  for(const campo of m.entradas){
-  if(!campoGuiadoVisivel(p.data,campo.id,entradas.metodo))continue;
+  if(!campoGuiadoVisivel(configValidada,campo.id,entradas.metodo))continue;
   const v=entradas[campo.id];
   // Um achado urgente pode ser sinalizado sem aguardar todos os dados.
   if((m.id==='guiado_avaliacao_intencionalidade'&&(entradas.intencao==='sim'||entradas.seguranca==='sim'))||(m.id==='guiado_risco_gestacional'&&entradas.urgencia==='sim')){
-   const r=calcular(m,entradas as Record<string,Valor>,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+   const r=calcular(m,entradas as Record<string,Valor>,configValidada);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
   }
   // Framingham: alto risco clínico impede cálculo mesmo sem perfil lipídico completo.
   if(m.id==='guiado_framingham_atpiii'&&entradas.alto==='sim'){
-   const r=calcular(m,entradas as Record<string,Valor>,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+   const r=calcular(m,entradas as Record<string,Valor>,configValidada);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
   }
   if(campo.tipo==='numero'){
    if(typeof v!=='number'||!Number.isFinite(v)||v<(campo.min??-Infinity)||v>(campo.max??Infinity)||(campo.inteiro&&!Number.isInteger(v)))return invalido('Revise '+campo.titulo+'.');
   }else if(typeof v!=='string'||!campo.opcoes?.some(o=>o.valor===v))return invalido('Selecione '+campo.titulo+'.');
   e[campo.id]=v as Valor;
  }
- const r=calcular(m,e,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+ const r=calcular(m,e,configValidada);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
 }
