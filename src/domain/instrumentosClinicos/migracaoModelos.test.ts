@@ -49,3 +49,6 @@ test('novos modelos renais e ITB usam fórmulas nativas e limites exatos; Kramer
  const precoce=executarClassificador(k,{idade_h:23,zona:'um',alarme:'nao'});assert.equal(precoce.estado,'classificado');if(precoce.estado==='classificado')assert.match(precoce.resultado.titulo,/antes de 24/);
  const tardio=executarClassificador(k,{idade_h:24,zona:'dois',alarme:'nao'});assert.equal(tardio.estado,'classificado');if(tardio.estado==='classificado')assert.match(tardio.resultado.titulo,/Zona 2/);
 });
+
+import {coberturaModelosComplementares} from './migracaoModelos';
+test('inventário dos 17 modelos não confunde atualização cardiovascular com conversão',()=>{const evn=registro('evn','guiado_evn_dor'),ldl=registro('ldl','guiado_ldl_friedewald'),gcs=registro('gcs','guiado_glasgow_adulto');const nova={...draft(evn),...converterComplementarNativo(definicaoDaVersao(evn)),configuracaoGuiada:undefined};const lista=coberturaModelosComplementares([evn,nova,ldl,gcs]);assert.equal(lista.length,17);assert.equal(lista.find(c=>c.id==='guiado_evn_dor')?.situacao,'parametrizavel');assert.equal(lista.find(c=>c.id==='guiado_ldl_friedewald')?.situacao,'pendente');assert.equal(lista.find(c=>c.id==='guiado_glasgow_adulto')?.situacao,'pendente');assert.equal(lista.find(c=>c.id==='guiado_kramer')?.situacao,'nao_cadastrado');});

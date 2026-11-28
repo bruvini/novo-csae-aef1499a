@@ -1,6 +1,6 @@
 import type {InstrumentoDefinicao,InstrumentoRegistro} from '@/types/instrumentosClinicos';
-import {converterComplementarNativo,podeConverterComplementar} from './modelosComplementaresNativos';
-import {atualizarModeloGuiado,podeAtualizarGuiado} from './modelosGuiados';
+import {converterComplementarNativo,podeConverterComplementar,motorComplementarNativo} from './modelosComplementaresNativos';
+import {atualizarModeloGuiado,podeAtualizarGuiado,MODELOS_GUIADOS} from './modelosGuiados';
 import {validarInstrumento} from '@/utils/instrumentosClinicos';
 
 export function definicaoDaVersao(r:InstrumentoRegistro):InstrumentoDefinicao{
@@ -68,4 +68,24 @@ export function confirmarMigracao(item:ItemMigracao,origem:InstrumentoRegistro|n
  const nova=prepararDefinicaoMigrada(definicaoDaVersao(origem));
  if(assinaturaDefinicao(nova)!==assinaturaDefinicao(item.definicao))throw Error('A configuração proposta mudou; atualize a prévia.');
  return nova;
+}
+
+export type CoberturaModelo={id:string;titulo:string;situacao:'parametrizavel'|'disponivel'|'manual'|'pendente'|'nao_cadastrado'|'arquivado';detalhe:string};
+/** Inventário explícito dos 17 modelos: atualização cardiovascular não equivale a conversão nativa. */
+export function coberturaModelosComplementares(registros:InstrumentoRegistro[],plano=planejarMigracaoModelos(registros)):CoberturaModelo[]{
+ return MODELOS_GUIADOS.map(m=>{
+  const candidatos=registros.filter(r=>r.modeloOrigemId===m.id);
+  const series=new Set(candidatos.map(r=>r.serieId));
+  const ultimo=[...candidatos].sort((a,b)=>b.versao-a.versao)[0];
+  const base={id:m.id,titulo:ultimo?.titulo??m.titulo};
+  if(!ultimo)return {...base,situacao:'nao_cadastrado',detalhe:'Nenhum registro localizado por ID do modelo.'};
+  if(series.size>1)return {...base,situacao:'manual',detalhe:'Mais de uma série do mesmo modelo; conferir cadastro.'};
+  if(ultimo.estado==='arquivado')return {...base,situacao:'arquivado',detalhe:'Última versão arquivada; sem atualização automática.'};
+  if(motorComplementarNativo(m.id)===ultimo.tipoMotor&&!ultimo.configuracaoGuiada)return {...base,situacao:'parametrizavel',detalhe:'v'+ultimo.versao+' · '+(ultimo.estado==='rascunho'?'Rascunho convertido; revisão pendente.':'Versão publicada no motor nativo.')};
+  const item=plano.find(p=>p.serieId===ultimo.serieId);
+  if(item?.acao==='manual')return {...base,situacao:'manual',detalhe:item.motivo};
+  if(item?.tipo==='nativo')return {...base,situacao:'disponivel',detalhe:'Conversão nativa disponível; preparar rascunho.'};
+  if(item?.tipo==='cardiovascular_v2')return {...base,situacao:'pendente',detalhe:'Atualização cardiovascular v2 disponível, mas ainda não é conversão integral.'};
+  return {...base,situacao:'pendente',detalhe:'Ainda requer revisão do motor/estrutura clínica; não será convertido por este lote.'};
+ });
 }

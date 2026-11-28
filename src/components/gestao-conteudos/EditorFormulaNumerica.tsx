@@ -190,7 +190,7 @@ export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Prop
     {config.restricoes?.length ? <div className="rounded-lg border border-amber-100 bg-amber-50/30 px-3 py-2 space-y-1"><p className="font-medium text-xs">Validações das entradas</p>{config.restricoes.map((r,i)=><p className="text-xs text-muted-foreground" key={i}>{r.mensagem}</p>)}</div> : null}
     <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
       <h3 className="flex gap-2 items-center font-semibold"><FlaskConical className="w-4 h-4"/> Simulador administrativo — sem dados de pacientes</h3>
-      <p className="text-xs text-muted-foreground">Insira datas fictícias para conferir os resultados. Os valores não são salvos, nem enviados ao Firestore.</p>
+      <p className="text-xs text-muted-foreground">Insira dados fictícios para conferir os resultados. Os valores não são salvos, nem enviados ao Firestore.</p>
       <div className="grid sm:grid-cols-2 gap-3">
         {config.entradas.map(entrada=><div key={entrada.chave}>
           <Label>{entrada.titulo}{entrada.unidade?` (${entrada.unidade})`:''}</Label>
@@ -211,7 +211,7 @@ export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Prop
           <p className="text-xs text-muted-foreground">{r.titulo}</p>
           <p className="text-lg font-semibold">{r.texto}{r.unidade?' '+r.unidade:''}</p>
           {r.interpretacao&&<div className={`mt-2 rounded-md border px-3 py-2 ${r.interpretacao.sinalizacao==='normal'?'border-green-200 bg-green-50 text-green-900':r.interpretacao.sinalizacao==='alterado'?'border-red-200 bg-red-50 text-red-900':'border-amber-200 bg-amber-50 text-amber-900'}`}>
-            <p className="text-sm font-semibold">{r.interpretacao.titulo} · {r.interpretacao.sinalizacao==='normal'?'Normal':r.interpretacao.sinalizacao==='alterado'?'Alterado':'Atenção'}</p>
+            <p className="text-sm font-semibold">{r.interpretacao.titulo} · {r.interpretacao.sinalizacao==='normal'?'Sem alerta por este critério':r.interpretacao.sinalizacao==='alterado'?'Alterado':'Atenção'}</p>
             <p className="text-xs">{r.interpretacao.interpretacao}</p>
             {!!r.interpretacao.nhbIds.length&&<p className="text-xs mt-1">NHBs sugeridas: {r.interpretacao.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto??'Não localizada').join(', ')}</p>}
           </div>}
