@@ -40,6 +40,7 @@ function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
     ...(r.modeloOrigemId ? {modeloOrigemId: r.modeloOrigemId} : {}),
     titulo: r.titulo, sigla: r.sigla, descricao: r.descricao, instrucoes: r.instrucoes,
     tipoMotor: r.tipoMotor, ...(r.configuracaoFormula ? {configuracaoFormula:r.configuracaoFormula} : {}),
+    ...(r.configuracaoClassificador ? {configuracaoClassificador:r.configuracaoClassificador} : {}),
     protocoloIds: r.protocoloIds, fontes: r.fontes,
     perguntas: r.perguntas, faixas: r.faixas,
     ultimaRevisaoCientifica: r.ultimaRevisaoCientifica,

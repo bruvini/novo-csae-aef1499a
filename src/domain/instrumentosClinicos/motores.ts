@@ -24,8 +24,8 @@ export const CATALOGO_MOTORES = [
     id: 'classificador_criterios',
     titulo: 'Classificação por critérios clínicos',
     descricao: 'Combina sinais e achados com regras explícitas para classificar um cenário sem somar pontos.',
-    exemplos: ['Classificação clínica da desidratação'],
-    estado: 'planejado',
+    exemplos: ['Perfis de desidratação infantil', 'Risco do pé diabético', 'Sinais de alarme da dengue'],
+    estado: 'disponivel',
   },
   {
     id: 'tabela_referencia',
