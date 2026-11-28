@@ -56,7 +56,7 @@ export default function EditorFaixasFormula({config,onChange,nhbs}:Props) {
   return <section className="space-y-4 border-t pt-3">
     <div className="space-y-1">
       <h3 className="font-semibold">7. Interpretação e valores de referência</h3>
-      <p className="text-xs text-muted-foreground">Cadastre faixas apenas quando houver critério científico aplicável. Cada faixa usa mínimo inclusivo e máximo exclusivo: por exemplo, 18,5 até antes de 25. O resultado é classificado antes do arredondamento. Nenhuma NHB ou diagnóstico será selecionado automaticamente.</p>
+      <p className="text-xs text-muted-foreground">Cadastre faixas apenas quando houver critério científico aplicável. Os limites podem ser inclusivos ou exclusivos. Por padrão, mínimo inclusivo e máximo exclusivo. O resultado é classificado antes do arredondamento. Nenhuma NHB ou diagnóstico será selecionado automaticamente.</p>
     </div>
     {saidasNumericas.map(saida=>{
       const itens=faixas.filter(f=>f.chaveSaida===saida.chave);
@@ -81,8 +81,8 @@ export default function EditorFaixasFormula({config,onChange,nhbs}:Props) {
             </Button>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div><Label>Mínimo (≥)</Label><CampoLimite descricao="Limite mínimo" valor={f.minimo} onCommit={minimo=>editar(f.id,{minimo})}/></div>
-            <div><Label>Máximo (&lt;)</Label><CampoLimite descricao="Limite máximo" valor={f.maximo} onCommit={maximo=>editar(f.id,{maximo})}/></div>
+            <div><Label>Mínimo</Label><CampoLimite descricao="Limite mínimo" valor={f.minimo} onCommit={minimo=>editar(f.id,{minimo})}/><label className="flex gap-1 items-center text-xs"><Checkbox checked={f.incluiMinimo!==false} onCheckedChange={v=>editar(f.id,{incluiMinimo:!!v})}/> Incluir mínimo</label></div>
+            <div><Label>Máximo</Label><CampoLimite descricao="Limite máximo" valor={f.maximo} onCommit={maximo=>editar(f.id,{maximo})}/><label className="flex gap-1 items-center text-xs"><Checkbox checked={f.incluiMaximo===true} onCheckedChange={v=>editar(f.id,{incluiMaximo:!!v})}/> Incluir máximo</label></div>
             <div><Label>Sinalização</Label>
               <Select value={f.sinalizacao} onValueChange={v=>editar(f.id,{sinalizacao:v as FaixaReferenciaFormula['sinalizacao'],nhbIds:v==='normal'?[]:f.nhbIds})}>
                 <SelectTrigger><SelectValue/></SelectTrigger>

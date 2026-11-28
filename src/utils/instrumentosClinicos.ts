@@ -1,4 +1,4 @@
-import {motorComplementarNativo} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
+import {motorComplementarNativo,ehEscoreComposto} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
 import {urlImagemApoioValida} from './imagemInstrumento';
 import { validarGuiado, modeloGuiado, nhbsGuiado } from '@/domain/instrumentosClinicos/modelosGuiados';
 import { validarCurva, nhbsCurva } from '@/domain/instrumentosClinicos/curvasOMS';
@@ -138,6 +138,11 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   if (d.tipoMotor === 'formula_numerica') {
     if(d.perguntas.length || d.faixas.length) erros.push('Fórmulas não podem conter perguntas ou faixas do motor de questionários.');
     erros.push(...validarConfiguracaoFormula(d.configuracaoFormula,d.modeloOrigemId));
+    return [...new Set(erros)];
+  }
+  if(ehEscoreComposto(d.modeloOrigemId)&&d.configuracaoFormula){
+    if(d.perguntas.length||d.faixas.length)erros.push('Escore composto não aceita soma simples paralela.');
+    erros.push(...validarConfiguracaoFormula(d.configuracaoFormula));
     return [...new Set(erros)];
   }
   if(d.configuracaoFormula !== undefined) erros.push('Questionários pontuados não aceitam configuração de fórmula.');

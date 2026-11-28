@@ -46,7 +46,7 @@ export interface InstrumentoDefinicao {
   /** Imagem de apoio opcional, HTTPS. String vazia desativa a imagem. */
   imagemApoioUrl?: string;
   tipoMotor: TipoInstrumentoClinico;
-  /** Presente somente quando tipoMotor == formula_numerica. */
+  /** Fórmula numérica ou escore composto parametrizável dentro do motor de questionários. */
   configuracaoFormula?: ConfiguracaoFormulaClinica;
   configuracaoClassificador?: ConfiguracaoClassificador;
   configuracaoTabela?: ConfiguracaoTabela;
