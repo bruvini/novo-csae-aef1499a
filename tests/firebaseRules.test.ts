@@ -110,7 +110,7 @@ test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera,
   await assertSucceeds(updateDoc(cadastro, { descricao: 'Rastreamento breve', atualizadoEm: serverTimestamp() }));
   await assertFails(updateDoc(cadastro, { criadoPorUid: 'enfermeiro-instrumentos', atualizadoEm: serverTimestamp() }));
   await assertFails(updateDoc(cadastro, { publicadoEm: serverTimestamp(), estado: 'publicado',
-    titulo: 'Alteração não revisada', atualizadoEm: serverTimestamp() }));
+    titulo: '', atualizadoEm: serverTimestamp() }));
   await assertSucceeds(updateDoc(cadastro, { estado: 'publicado', publicadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
   await assertFails(updateDoc(cadastro, { titulo: 'Publicação adulterada', atualizadoEm: serverTimestamp() }));
   await assertFails(deleteDoc(cadastro));

@@ -676,9 +676,20 @@ service cloud.firestore {
         && c.indicador in ['peso_idade','estatura_idade','imc_idade','pc_idade','peso_comprimento_altura']
         && c.nhbIds is list && c.nhbIds.size() <= 30;
     }
+    function validMetasLDL(m) {
+      return m is map && m.keys().hasOnly(['baixo','intermediario','alto','muito_alto','extremo'])
+        && m.baixo is number && m.intermediario is number && m.alto is number && m.muito_alto is number && m.extremo is number
+        && m.baixo <= 300 && m.baixo >= m.intermediario && m.intermediario >= m.alto && m.alto >= m.muito_alto && m.muito_alto >= m.extremo && m.extremo >= 1;
+    }
+    function validVersaoGuiada(c,modelo) {
+      return (c.versaoEsquema == 1 && !('metasLDL' in c))
+        || (c.versaoEsquema == 2 && (modelo == 'guiado_ldl_friedewald'
+          ? validMetasLDL(c.metasLDL)
+          : modelo in ['guiado_hearts_externo','guiado_prevent_externo'] && !('metasLDL' in c)));
+    }
     function validConfiguracaoGuiada(c,tipo,modelo) {
-      return c is map && c.keys().hasOnly(['versaoEsquema','metodo','nhbIds'])
-        && c.versaoEsquema == 1 && c.metodo == modelo
+      return c is map && c.keys().hasOnly(['versaoEsquema','metodo','nhbIds','metasLDL'])
+        && c.metodo == modelo && validVersaoGuiada(c,modelo)
         && c.nhbIds is list && c.nhbIds.size() <= 30
         && (tipo == 'formula_numerica' ? modelo in ['guiado_framingham_atpiii','guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_scq']
           : tipo == 'questionario_pontuado' ? modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push']
@@ -750,6 +761,7 @@ service cloud.firestore {
       return data.estado == 'publicado'
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
+        && (!('configuracaoGuiada' in data) || !(data.configuracaoGuiada.metodo in ['guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald']) || data.configuracaoGuiada.versaoEsquema == 2)
         && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia','curva_percentil'] || data.faixas.size() > 0 || 'configuracaoGuiada' in data)
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;

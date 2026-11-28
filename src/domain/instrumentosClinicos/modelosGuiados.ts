@@ -1,11 +1,14 @@
 import {z} from 'zod';
 import type {InstrumentoDefinicao,InstrumentoRegistro,ReferenciaClinica,TipoInstrumentoClinico,FonteCientifica} from '@/types/instrumentosClinicos';
 import {idadeNaAvaliacao} from './idadeClinica';
+import {calcularHearts,calcularPrevent} from './riscoCardiovascular';
 
 type Valor=number|string;
 export type EntradaGuiada={id:string;titulo:string;tipo:'numero'|'opcao';unidade?:string;min?:number;max?:number;inteiro?:boolean;opcoes?:{valor:string;titulo:string}[];ajuda?:string};
 export type ModeloGuiado={id:string;titulo:string;sigla:string;motor:TipoInstrumentoClinico;volumes:number[];secao:string;descricao:string;instrucoes:string;entradas:EntradaGuiada[];fontes?:FonteCientifica[];externo?:string;alertaRevisao?:string};
-export type ConfiguracaoGuiada={versaoEsquema:1;metodo:string;nhbIds:string[]};
+export const METAS_LDL_PADRAO={baixo:115,intermediario:100,alto:70,muito_alto:50,extremo:40};
+export type MetasLDL=typeof METAS_LDL_PADRAO;
+export type ConfiguracaoGuiada={versaoEsquema:1|2;metodo:string;nhbIds:string[];metasLDL?:MetasLDL};
 export type RetornoGuiado={estado:'calculado'|'revisar'|'invalido';titulo:string;detalhes:string[];valores?:{rotulo:string;valor:string}[];atencao:boolean;nhbIds:string[]};
 const n=(id:string,titulo:string,min:number,max:number,unidade:string,inteiro=false,ajuda?:string):EntradaGuiada=>({id,titulo,tipo:'numero',min,max,unidade,inteiro,ajuda});
 const o=(id:string,titulo:string,opcoes:[string,string][],ajuda?:string):EntradaGuiada=>({id,titulo,tipo:'opcao',opcoes:opcoes.map(([valor,titulo])=>({valor,titulo})),ajuda});
@@ -25,7 +28,7 @@ const verbalAdulto=o('verbal','Melhor resposta verbal',[['5','Orientada'],['4','
 const motoraAdulto=o('motora','Melhor resposta motora',[['6','Obedece ordens'],['5','Localiza estímulo'],['4','Flexão normal / retirada'],['3','Flexão anormal'],['2','Extensão'],['1','Ausente sem interferência'],['nt','Não testável (NT)']]);
 const pupilas=o('pupilas','Pupilas sem resposta à luz (PRS)',[['0','Ambas reagem'],['1','Uma não reage'],['2','Nenhuma reage'],['nt','Não testável (NT)']]);
 const dorInstr='Autorreferida. Não deduzir a intensidade pela expressão do profissional; registrar contexto, localização, duração e reavaliar. Não determina isoladamente prioridade de triagem.';
-export const MODELOS_GUIADOS:ModeloGuiado[]=[
+const MODELOS_GUIADOS_V1:ModeloGuiado[]=[
 {id:'guiado_framingham_atpiii',titulo:'Risco coronariano em 10 anos — Framingham ATP III',sigla:'FRAM-ATP3',motor:calc,volumes:[1],secao:'Seção 5.1 e Anexo II, Quadros 1–4, pp. 40–42 (PDF 48–50)',descricao:'Triagem de fatores do protocolo municipal e escore histórico de risco coronariano ATP III em 10 anos, com pontos por sexo e idade.',instrucoes:'Confirmar fatores de alto risco primeiro. O Quadro 3/4 deriva de ATP III (IAM/morte coronariana, não risco global incluindo AVC). Para alto risco pelo fluxo municipal, não emitir percentual pelo escore. Prevenção primária; não usar como cálculo atual de risco global nem prescrição.',alertaRevisao:'O texto municipal menciona AVC, mas a tabela original ATP III estima eventos coronarianos. As regras municipais de triagem são históricas. Validar institucionalmente; preferir métodos contemporâneos para risco global.',entradas:[n('idade','Idade completa',20,79,'anos',true),sexo,yn('alto','Algum fator de alto risco do Quadro 2?','AVC/AIT ou IAM prévios, lesão de órgão-alvo (HVE, nefropatia, retinopatia), lesão periférica, aneurisma de aorta abdominal, estenose carotídea sintomática ou diabetes. Conferir quadro integral.'),yn('tabaco','Tabagismo atual'),yn('has','Hipertensão arterial'),yn('obesidade','Obesidade'),yn('sedentarismo','Sedentarismo'),yn('familia','História familiar de evento precoce','Homem familiar <55 anos; mulher familiar <65 anos, conforme quadro.'),n('ct','Colesterol total',50,800,'mg/dL'),n('hdl','HDL',5,200,'mg/dL'),n('pas','Pressão arterial sistólica',50,300,'mmHg'),yn('tratada','PAS sob tratamento anti-hipertensivo?')],fontes:[fonte('atp3','NHLBI — Third Report of the National Cholesterol Education Program, ATP III','https://www.nhlbi.nih.gov/files/docs/resources/heart/atp-3-full.pdf','2002','Escore histórico de risco coronariano em 10 anos; conferir desfecho.') ]},
 {id:'guiado_hearts_externo',titulo:'Risco cardiovascular HEARTS — resultado da calculadora oficial',sigla:'HEARTS-EXT',motor:calc,volumes:[1],secao:'Seção 5.1 (referência temática; método externo contemporâneo)',descricao:'Registro para revisão do risco de 10 anos obtido na ferramenta oficial OPAS/OMS HEARTS, sem reproduzir localmente a tabela regional nem o algoritmo do e-SUS APS.',instrucoes:'Abra a ferramenta oficial e use a região/população correta, verifique elegibilidade e desfecho. Informe exclusivamente o percentual retornado. Não informe nome, CPF ou outros identificadores ao serviço externo. Não é cálculo local nem equivalência ao e-SUS.',externo:'https://www.paho.org/en/hearts-americas/cardiovascular-risk-calculator-app',entradas:[yn('confirmado','Resultado obtido na ferramenta oficial para Brasil?'),n('risco','Risco informado pela ferramenta',0,100,'%'),o('metodo','Método utilizado',[['laboratorial','Com exames laboratoriais'],['nao_laboratorial','Sem exames laboratoriais']])],fontes:[fonte('hearts','OPAS — Cardiovascular Risk Calculator App (HEARTS)','https://www.paho.org/en/hearts-americas/cardiovascular-risk-calculator-app','OMS 2019'),fonte('who','WHO CVD risk charts, Tropical Latin America','https://www.who.int/docs/default-source/ncds/cvd-risk-laboratory-based-charts.pdf','2019')]},
 {id:'guiado_prevent_externo',titulo:'PREVENT — resultado da calculadora oficial AHA',sigla:'PREVENT-EXT',motor:calc,volumes:[1],secao:'Seção 5.1 (referência temática; método externo contemporâneo)',descricao:'Registro do resultado de 10 anos da ferramenta PREVENT da AHA. Não implementa nem simula a equação de modo local.',instrucoes:'Acesso ao código da AHA depende dos termos de licença. Usar a ferramenta oficial em pessoa elegível, selecionar desfecho e modelo, informar o resultado exato. Não enviar identificadores pessoais; não usar CEP brasileiro como ZIP code dos EUA. Não converter risco entre desfechos.',externo:'https://professional.heart.org/en/guidelines-and-statements/prevent-calculator',entradas:[yn('confirmado','Resultado de 10 anos obtido na ferramenta oficial?'),o('desfecho','Desfecho',[['cvd','DCV total'],['ascvd','Doença cardiovascular aterosclerótica'],['hf','Insuficiência cardíaca']]),n('risco','Percentual informado',0,100,'%')],fontes:[fonte('aha','AHA — PREVENT Calculator e termos de uso do código','https://professional.heart.org/en/guidelines-and-statements/about-prevent-calculator/','2024–2026'),fonte('aha_calc','AHA — calculadora oficial','https://professional.heart.org/en/guidelines-and-statements/prevent-calculator','Consulta 28/11/2026')]},
@@ -44,17 +47,48 @@ export const MODELOS_GUIADOS:ModeloGuiado[]=[
 {id:'guiado_risco_gestacional',titulo:'Estratificação de encaminhamento gestacional — fluxo municipal',sigla:'PNAR-FLUXO',motor:crit,volumes:[3],secao:'Quadros 36 e 37, pp. 90–93',descricao:'Consulta guiada de grupos de condições e encaminhamentos previstos no protocolo municipal, sem escore nem diagnóstico.',instrucoes:'Revisar os quadros integrais e o protocolo de acesso PNAR vigente. Cada seleção significa que ao menos um critério do grupo foi identificado. Urgência tem precedência; múltiplos encaminhamentos e avaliação clínica podem ser necessários. Não concluir risco habitual por ausência dos itens.',alertaRevisao:'As listas são sínteses de grupos, não substituem a redação integral nem o acesso regulatório vigente. Validar localmente.',entradas:[yn('urgencia','Alguma situação do Quadro 37 (urgência/emergência obstétrica)?',grupoUrgente),yn('ses','Algum critério de PNAR SES (encaminhamento médico)?',grupoSES),yn('sms','Algum critério de PNAR SMS (Enfermagem/Medicina)?',grupoSMS)]},
 {id:'guiado_avaliacao_intencionalidade',titulo:'Avaliação estruturada da intencionalidade suicida e segurança',sigla:'SEG-SUIC',motor:crit,volumes:[8],secao:'Quadros 5.2–5.4, pp. 24–26',descricao:'Apoio à entrevista e à avaliação colaborativa de necessidades e segurança, sem escore ou classificação preditiva global.',instrucoes:'Acolher, investigar pensamentos de morte e ideação atual/passada, duração, tentativas anteriores, intenção/plano, acesso a meios e preparativos; avaliar rede, fatores protetivos e capacidade de manter segurança. Identificar necessidade imediata e construir plano de segurança com a pessoa. Nunca usar resposta negativa como critério de alta ou exclusão de assistência.',alertaRevisao:'Quadro 5.3 usa categorias baixo/moderado/alto. O modelo deliberadamente não reproduz a estratificação preditiva global; mantém entrevista e avaliação de segurança, conforme NICE NG225.',entradas:[yn('morte','Pensamentos de morte atuais ou recentes?'),yn('ideacao','Ideação suicida atual ou recente?'),yn('historico','História de comportamento suicida ou tentativas?'),yn('intencao','Intenção atual, plano ou preparativos identificados?'),yn('seguranca','Necessidade de proteção ou avaliação imediata identificada?'),yn('apoio','Rede de apoio e plano de segurança avaliados?')],fontes:[fonte('nice','NICE NG225 — Self-harm: assessment, management and preventing recurrence','https://www.nice.org.uk/guidance/ng225/chapter/recommendations','2022','Não usar escalas para predizer suicídio ou determinar alta/assistência.')]}
 ];
-const schema=z.object({versaoEsquema:z.literal(1),metodo:z.string(),nhbIds:z.array(z.string().min(1).max(128)).max(30)}).strict();
-export function modeloGuiado(id:string|undefined){return MODELOS_GUIADOS.find(m=>m.id===id);}
+const atualizaveis=['guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald'];
+const rotulosRisco:[string,string][]=[['baixo','Baixo'],['intermediario','Intermediário'],['alto','Alto'],['muito_alto','Muito alto'],['extremo','Extremo'],['incerto','Ainda não estratificado']];
+const novasFontes:Record<string,FonteCientifica[]> = {
+ guiado_hearts_externo:[fonte('who_lab2019','WHO CVD risk charts — Tropical Latin America, laboratório (p. 12)','https://www.who.int/docs/default-source/ncds/cvd-risk-laboratory-based-charts.pdf','2019'),fonte('who_nolab2019','WHO CVD risk charts — Tropical Latin America, sem laboratório (p. 34)','https://cdn.who.int/media/docs/default-source/ncds/cvd-risk-non-laboratory-based-charts.pdf','2019'),fonte('hearts','PAHO/WHO — Cardiovascular Risk Calculator App','https://www.paho.org/en/hearts-americas/cardiovascular-risk-calculator-app','2019','Aplicação baseada nas tabelas regionais. Implementação independente, sem alegar equivalência exata ao app/e-SUS.')],
+ guiado_prevent_externo:[fonte('khan','Khan SS et al. Development and Validation of the AHA PREVENT Equations. Circulation 149:430–449','https://pmc.ncbi.nlm.nih.gov/articles/PMC10910659/','2024 · DOI 10.1161/CIRCULATIONAHA.123.067626','Equações base de 10 anos, suplemento S12; derivação nos EUA.'),fonte('review','Review of Predicting Risk of Cardiovascular Disease EVENTs (PREVENT)','https://mdcalc.scholasticahq.com/article/164331-review-of-predicting-risk-of-cardiovascular-disease-events-prevent','2026','Conferência das equações publicadas.'),fonte('acc2026','ACC/AHA Guideline on the Management of Dyslipidemia','https://www.jacc.org/doi/10.1016/j.jacc.2025.11.016','2026','Categorias do desfecho ASCVD, não DCV total.')],
+ guiado_ldl_friedewald:[fonte('sbc2025','Diretriz Brasileira de Dislipidemias e Prevenção da Aterosclerose — Sociedade Brasileira de Cardiologia, metas terapêuticas','https://pmc.ncbi.nlm.nih.gov/articles/PMC12674852/','2025','Metas de LDL-C por risco; preferir métodos atualizados de estimativa.')]
+};
+const simNao=(id:string,titulo:string)=>o(id,titulo,[['sim','Sim'],['nao','Não']]);
+const elegivel=simNao('elegivel','Confirma prevenção primária e ausência de condições de exclusão?');
+const novos:Record<string,Partial<ModeloGuiado>>={
+ guiado_hearts_externo:{titulo:'Risco cardiovascular HEARTS — OMS 2019 (Brasil)',sigla:'HEARTS',descricao:'Estimativa local de risco de IAM, AVC ou morte cardiovascular em 10 anos pelas tabelas OMS de 2019 para América Latina Tropical (Brasil/Paraguai).',instrucoes:'Adultos 40–74 anos em prevenção primária, não gestantes. Excluir DCV estabelecida e situações de alto risco que dispensam escore conforme protocolo. Selecionar método com CT em mg/dL e diabetes, ou sem laboratório com IMC (não usar em diabetes conhecida). Não interpola tabelas; resultado inteiro conforme célula. Não é reprodução certificada da calculadora PAHO/e-SUS.',externo:undefined,alertaRevisao:'Transcrição das tabelas oficiais: validar todas as células e casos contra a referência antes de uso assistencial.',entradas:[n('idade','Idade completa',40,74,'anos',true),sexo,n('pas','Pressão arterial sistólica',90,200,'mmHg'),simNao('tabaco','Tabagismo atual'),simNao('diabetes','Diabetes conhecido'),elegivel,o('metodo','Método',[['laboratorial','Com laboratório'],['nao_laboratorial','Sem laboratório']]),n('ct','Colesterol total',50,500,'mg/dL'),n('imc','IMC',15,60,'kg/m²')],fontes:novasFontes.guiado_hearts_externo},
+ guiado_prevent_externo:{titulo:'PREVENT — risco cardiovascular e aterosclerótico em 10 anos',sigla:'PREVENT',descricao:'Implementação independente das equações base PREVENT-CVD e PREVENT-ASCVD de 10 anos, com coeficientes publicados por Khan et al.',instrucoes:'Adultos 30–79 anos sem DCV conhecida, doença subclínica grave, condição cardiovascular hereditária, doença renal terminal, gestação ou expectativa de vida limitada. TFGe indexada, creatinina estável, CT/HDL em mg/dL. Modelo base sem UACR/HbA1c/SDI, sem risco de 30 anos nem HF isolado. Modelo desenvolvido nos EUA; não implica calibração brasileira.',externo:undefined,alertaRevisao:'Implementação independente das equações publicadas, não código licenciado da AHA. Conferir coeficientes e casos externos; população de derivação dos EUA.',entradas:[n('idade','Idade completa',30,79,'anos',true),sexo,n('ct','Colesterol total',130,320,'mg/dL'),n('hdl','HDL',20,100,'mg/dL'),n('pas','PAS',90,200,'mmHg'),n('tfge','TFGe',15,140,'mL/min/1,73 m²'),simNao('diabetes','Diabetes'),simNao('tabaco','Tabagismo atual'),simNao('antihtn','Em uso de anti-hipertensivo'),simNao('statin','Em uso de estatina'),elegivel],fontes:novasFontes.guiado_prevent_externo},
+ guiado_ldl_friedewald:{descricao:'Estima LDL-C por Friedewald e compara com meta terapêutica individual conforme risco cardiovascular informado.',instrucoes:'CT, HDL, TG em mg/dL. Não usar TG ≥400 mg/dL ou resultado incompatível. Informar categoria de risco previamente estratificada; sem ela, exibir as metas sem atribuir normalidade. A equação não é editável; metas podem ser configuradas no rascunho com justificativa científica. A SBC 2025 prefere Martin/Hopkins. Não prescrever automaticamente.',entradas:[n('ct','Colesterol total',1,1000,'mg/dL'),n('hdl','HDL',1,300,'mg/dL'),n('tg','Triglicerídeos',0,5000,'mg/dL'),o('risco_cv','Risco cardiovascular previamente estratificado',rotulosRisco)],fontes:novasFontes.guiado_ldl_friedewald}
+};
+const schema=z.object({versaoEsquema:z.union([z.literal(1),z.literal(2)]),metodo:z.string(),nhbIds:z.array(z.string().min(1).max(128)).max(30),metasLDL:z.object({baixo:z.number().finite().min(1).max(300),intermediario:z.number().finite().min(1).max(300),alto:z.number().finite().min(1).max(300),muito_alto:z.number().finite().min(1).max(300),extremo:z.number().finite().min(1).max(300)}).strict().optional()}).strict();
+export function modeloGuiado(id:string|undefined,versao:1|2=2){const antigo=MODELOS_GUIADOS_V1.find(m=>m.id===id);if(!antigo)return undefined;const novo=novos[antigo.id];return versao===2&&novo?{...antigo,...novo,fontes:[...(antigo.fontes??[]).filter(f=>!novo.fontes?.some(n=>n.id===f.id)),...(novo.fontes??[])]}:antigo;}
+export const MODELOS_GUIADOS=MODELOS_GUIADOS_V1.map(m=>modeloGuiado(m.id)!);
+export const podeAtualizarGuiado=(c?:ConfiguracaoGuiada)=>!!c&&c.versaoEsquema===1&&atualizaveis.includes(c.metodo);
+export function atualizarModeloGuiado(d:InstrumentoDefinicao):InstrumentoDefinicao{
+ if(!podeAtualizarGuiado(d.configuracaoGuiada))return d;
+ const novo=montarModeloGuiado(d.modeloOrigemId!);
+ return {...d,titulo:novo.titulo,sigla:novo.sigla,descricao:novo.descricao,instrucoes:novo.instrucoes,configuracaoGuiada:{...novo.configuracaoGuiada!,nhbIds:d.configuracaoGuiada!.nhbIds},fontes:[...d.fontes.filter(f=>!novo.fontes.some(n=>n.id===f.id)),...novo.fontes],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:''};
+}
+export function campoGuiadoVisivel(c:ConfiguracaoGuiada,id:string,metodo:unknown){
+ return c.versaoEsquema!==2||c.metodo!=='guiado_hearts_externo'||id!=='ct'&&id!=='imc'||id==='ct'&&metodo==='laboratorial'||id==='imc'&&metodo==='nao_laboratorial';
+}
 export function validarGuiado(config:unknown,modelo:string|undefined,motor:TipoInstrumentoClinico):string[]{
  const p=schema.safeParse(config);const m=modeloGuiado(modelo);
  if(!p.success||!m||m.motor!==motor||p.data.metodo!==m.id)return ['Método guiado inválido ou incompatível com o motor.'];
- return new Set(p.data.nhbIds).size===p.data.nhbIds.length?[]:['NHBs duplicadas.'];
+ const erros:string[]=[];
+ if(new Set(p.data.nhbIds).size!==p.data.nhbIds.length)erros.push('NHBs duplicadas.');
+ if(p.data.versaoEsquema===2&&!atualizaveis.includes(p.data.metodo))erros.push('Versão do método não reconhecida.');
+ const metas=p.data.metasLDL;
+ if(p.data.versaoEsquema===2&&p.data.metodo==='guiado_ldl_friedewald'){
+  if(!metas||!(metas.baixo>=metas.intermediario&&metas.intermediario>=metas.alto&&metas.alto>=metas.muito_alto&&metas.muito_alto>=metas.extremo))erros.push('Revise metas LDL: valores positivos, em ordem não crescente conforme risco.');
+ }else if(metas!==undefined)erros.push('Metas de LDL incompatíveis com método.');
+ return erros;
 }
 export const nhbsGuiado=(c?:ConfiguracaoGuiada)=>Array.isArray(c?.nhbIds)?c.nhbIds:[];
 export function montarModeloGuiado(id:string,protocolos:ReferenciaClinica[]=[]):InstrumentoDefinicao{
  const m=modeloGuiado(id);if(!m)throw Error('Modelo não reconhecido.');
- return {modeloOrigemId:m.id,titulo:m.titulo,sigla:m.sigla,descricao:m.descricao,instrucoes:m.instrucoes,tipoMotor:m.motor,configuracaoGuiada:{versaoEsquema:1,metodo:m.id,nhbIds:[]},protocoloIds:protocolos.filter(p=>m.volumes.includes(Number(p.volumeProtocolo))).map(p=>p.id),fontes:[protocolo(m),...(m.fontes??[])],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:''};
+ return {modeloOrigemId:m.id,titulo:m.titulo,sigla:m.sigla,descricao:m.descricao,instrucoes:m.instrucoes,tipoMotor:m.motor,configuracaoGuiada:{versaoEsquema:atualizaveis.includes(m.id)?2:1,metodo:m.id,nhbIds:[],...(m.id==='guiado_ldl_friedewald'?{metasLDL:{...METAS_LDL_PADRAO}}:{})},protocoloIds:protocolos.filter(p=>m.volumes.includes(Number(p.volumeProtocolo))).map(p=>p.id),fontes:[protocolo(m),...(m.fontes??[])],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:''};
 }
 export function modelosGuiadosDisponiveis(registros:Pick<InstrumentoRegistro,'modeloOrigemId'|'titulo'|'sigla'>[]){
  const norm=(x:string)=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
@@ -92,7 +126,7 @@ export function calcularFraminghamATPIII(e:{idade:number;sexo:string;ct:number;h
  return {pontos,risco,faixa,partes:[idadePts,ctPts,tabPts,hdlPts,pasPts]};
 }
 function areaPUSH(a:number){if(a===0)return 0;if(a<.3)return 1;const r=Math.round((a+Number.EPSILON)*10)/10;return r<=.6?2:r<=1?3:r<=2?4:r<=3?5:r<=4?6:r<=8?7:r<=12?8:r<=24?9:10;}
-function calcular(m:ModeloGuiado,e:Record<string,Valor>):RetornoGuiado{
+function calcular(m:ModeloGuiado,e:Record<string,Valor>,cfg?:ConfiguracaoGuiada):RetornoGuiado{
  const num=(k:string)=>Number(e[k]),sim=(k:string)=>e[k]==='sim',inc=(k:string)=>e[k]==='incerto';
  switch(m.id){
  case 'guiado_framingham_atpiii':{
@@ -106,12 +140,31 @@ function calcular(m:ModeloGuiado,e:Record<string,Valor>):RetornoGuiado{
   return resposta(r.faixa+' — tabela histórica ATP III',['Risco coronariano em 10 anos (IAM/morte coronariana); não corresponde a risco global de AVC/DCV. Faixa segundo Quadro 1 municipal.'],[valor('Risco em 10 anos',r.risco),valor('Pontos',r.pontos),...['Idade','CT','Tabagismo','HDL','PAS'].map((x,i)=>valor(x,r.partes[i]))],r.faixa!=='Baixo');
  }
  case 'guiado_hearts_externo':case 'guiado_prevent_externo':
+  if(cfg?.versaoEsquema===2){
+   if(!sim('elegivel'))return revisar('Fora da população indicada',['Não aplicar estimativa de prevenção primária; avaliar situação clínica e protocolo.']);
+   if(m.id==='guiado_hearts_externo'){
+    if(e.metodo==='nao_laboratorial'&&sim('diabetes'))return revisar('Preferir avaliação laboratorial',['O método sem laboratório não incorpora diabetes e pode subestimar risco.']);
+    const h=calcularHearts({idade:num('idade'),sexo:e.sexo as 'm'|'f',pas:num('pas'),tabagismo:sim('tabaco'),diabetes:sim('diabetes'),metodo:e.metodo as 'laboratorial'|'nao_laboratorial',ct:num('ct'),imc:num('imc')});
+    if(!h)return invalido('Dados fora da tabela OMS.');
+    return resposta('Risco cardiovascular '+h.faixa,['Estimativa em 10 anos pela tabela OMS América Latina Tropical, versão 2019. Não equivale a meta terapêutica individual nem indica prescrição.'],[valor('Risco em 10 anos',h.risco,'%'),valor('Categoria',h.faixa),valor('Método',e.metodo==='laboratorial'?'Laboratorial':'Sem laboratório')],h.risco>=5);
+   }
+   const p=calcularPrevent({idade:num('idade'),sexo:e.sexo as 'm'|'f',ct:num('ct'),hdl:num('hdl'),pas:num('pas'),tfge:num('tfge'),diabetes:sim('diabetes'),tabagismo:sim('tabaco'),antihtn:sim('antihtn'),statin:sim('statin')});
+   if(!p)return invalido('Dados fora da população/limites das equações PREVENT.');
+   return resposta('PREVENT-ASCVD — '+p.faixa,['ASCVD: categoria ACC/AHA 2026 aplicável no contexto de prevenção primária e LDL 70–189 mg/dL; confirmar critérios clínicos. DCV total é outro desfecho, sem aplicar as mesmas faixas. Estimativa desenvolvida nos EUA; não validada localmente.'],[valor('DCV total em 10 anos',p.cvd,'%'),valor('ASCVD em 10 anos',p.ascvd,'%'),valor('Faixa ASCVD',p.faixa)],p.ascvd>=3);
+  }
   if(!sim('confirmado'))return revisar('Resultado externo não confirmado',['Use a calculadora oficial e confirme o resultado; não há cálculo local.']);
   return resposta('Resultado externo informado — não calculado pelo Portal',['Percentual transcrito da ferramenta oficial. Não recalculado nem validado pelo Portal; interpretar segundo população, desfecho e diretriz correspondentes.'],[valor('Risco em 10 anos',num('risco'),'%'),valor(m.id==='guiado_hearts_externo'?'Método':'Desfecho',m.entradas.find(x=>x.id===(m.id==='guiado_hearts_externo'?'metodo':'desfecho'))?.opcoes?.find(x=>x.valor===e[m.id==='guiado_hearts_externo'?'metodo':'desfecho'])?.titulo??'')]);
  case 'guiado_ldl_friedewald':{
   if(num('tg')>=400)return revisar('Friedewald não aplicável',['TG ≥400 mg/dL. Utilizar método laboratorial/alternativo validado e avaliar contexto.']);
   const l=num('ct')-num('hdl')-num('tg')/5;
   if(l<0||num('hdl')>num('ct'))return invalido('Valores incompatíveis. Confira unidades e resultados.');
+  if(cfg?.versaoEsquema===2&&cfg.metasLDL){
+   const metas=cfg.metasLDL,risco=e.risco_cv as keyof MetasLDL;
+   const meta=metas[risco];const detalhes=['Meta absoluta em mg/dL; redução percentual a partir do LDL basal e contexto clínico devem ser avaliados separadamente. Friedewald tem limitações em LDL muito baixo e TG elevados.'];
+   if(!Number.isFinite(meta))return resposta('LDL-C estimado — risco ainda não estratificado',detalhes,[valor('LDL-C',l,'mg/dL'),...rotulosRisco.filter(([k])=>k!=='incerto').map(([k,t])=>valor('Meta '+t,'< '+metas[k as keyof MetasLDL]+' mg/dL'))]);
+   const dentro=l<meta;
+   return resposta(dentro?'LDL-C abaixo da meta absoluta':'LDL-C na meta-limite ou acima da meta',detalhes,[valor('LDL-C',l,'mg/dL'),valor('Risco informado',rotulosRisco.find(([k])=>k===risco)?.[1]??risco),valor('Meta','< '+meta+' mg/dL'),valor('Diferença LDL − limite',l-meta,'mg/dL')],!dentro);
+  }
   return resposta('LDL-C estimado',['Interpretar a meta individual pelo risco cardiovascular; não aplicar limiares universais de tratamento.'],[valor('LDL-C',l,'mg/dL')]);
  }
  case 'guiado_cockcroft_gault':{
@@ -177,21 +230,22 @@ function calcular(m:ModeloGuiado,e:Record<string,Valor>):RetornoGuiado{
 }
 export function executarGuiado(config:unknown,motor:TipoInstrumentoClinico,entradas:Record<string,unknown>):RetornoGuiado{
  const p=schema.safeParse(config);if(!p.success||validarGuiado(config,p.data.metodo,motor).length)return invalido('Configuração inválida.');
- const m=modeloGuiado(p.data.metodo)!;const e:Record<string,Valor>={};
+ const m=modeloGuiado(p.data.metodo,p.data.versaoEsquema)!;const e:Record<string,Valor>={};
  for(const campo of m.entradas){
+  if(!campoGuiadoVisivel(p.data,campo.id,entradas.metodo))continue;
   const v=entradas[campo.id];
   // Um achado urgente pode ser sinalizado sem aguardar todos os dados.
   if((m.id==='guiado_avaliacao_intencionalidade'&&(entradas.intencao==='sim'||entradas.seguranca==='sim'))||(m.id==='guiado_risco_gestacional'&&entradas.urgencia==='sim')){
-   const r=calcular(m,entradas as Record<string,Valor>);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+   const r=calcular(m,entradas as Record<string,Valor>,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
   }
   // Framingham: alto risco clínico impede cálculo mesmo sem perfil lipídico completo.
   if(m.id==='guiado_framingham_atpiii'&&entradas.alto==='sim'){
-   const r=calcular(m,entradas as Record<string,Valor>);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+   const r=calcular(m,entradas as Record<string,Valor>,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
   }
   if(campo.tipo==='numero'){
    if(typeof v!=='number'||!Number.isFinite(v)||v<(campo.min??-Infinity)||v>(campo.max??Infinity)||(campo.inteiro&&!Number.isInteger(v)))return invalido('Revise '+campo.titulo+'.');
   }else if(typeof v!=='string'||!campo.opcoes?.some(o=>o.valor===v))return invalido('Selecione '+campo.titulo+'.');
   e[campo.id]=v as Valor;
  }
- const r=calcular(m,e);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
+ const r=calcular(m,e,p.data);return {...r,nhbIds:r.atencao?p.data.nhbIds:[]};
 }
