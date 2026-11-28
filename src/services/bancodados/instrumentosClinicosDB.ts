@@ -27,6 +27,10 @@ export function ehProtocolo(ref: ReferenciaClinica): boolean {
 export function ehNHB(ref: ReferenciaClinica): boolean {
   return ref.tipoSubconjunto.toLocaleLowerCase('pt-BR') === 'nhb';
 }
+/** Firestore rejeita valores undefined, inclusive em propriedades opcionais de saída. */
+function dadosSerializaveis(d: InstrumentoDefinicao): InstrumentoDefinicao {
+  return JSON.parse(JSON.stringify(d)) as InstrumentoDefinicao;
+}
 function checarDefinicao(d: InstrumentoDefinicao, publicar: boolean) {
   const erros = validarInstrumento(d, publicar);
   if (erros.length) throw new Error(erros.join(' '));
@@ -35,7 +39,8 @@ function apenasDefinicao(r: InstrumentoRegistro): InstrumentoDefinicao {
   return {
     ...(r.modeloOrigemId ? {modeloOrigemId: r.modeloOrigemId} : {}),
     titulo: r.titulo, sigla: r.sigla, descricao: r.descricao, instrucoes: r.instrucoes,
-    tipoMotor: r.tipoMotor, protocoloIds: r.protocoloIds, fontes: r.fontes,
+    tipoMotor: r.tipoMotor, ...(r.configuracaoFormula ? {configuracaoFormula:r.configuracaoFormula} : {}),
+    protocoloIds: r.protocoloIds, fontes: r.fontes,
     perguntas: r.perguntas, faixas: r.faixas,
     ultimaRevisaoCientifica: r.ultimaRevisaoCientifica,
     proximaRevisaoCientifica: r.proximaRevisaoCientifica,
@@ -49,7 +54,7 @@ export async function criarRascunho(dados: InstrumentoDefinicao, uid: string, no
     ? doc(db, 'instrumentosClinicos', `modelo_${dados.modeloOrigemId}`)
     : doc(collection(db, 'instrumentosClinicos'));
   const registro = {
-    ...dados, serieId: ref.id, versao: 1, origemVersaoId: '', estado: 'rascunho',
+    ...dadosSerializaveis(dados), serieId: ref.id, versao: 1, origemVersaoId: '', estado: 'rascunho',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
     criadoPorUid: uid, criadoPorNome: nome,
     atualizadoPorUid: uid, atualizadoPorNome: nome,
@@ -72,7 +77,7 @@ export async function atualizarRascunho(
   if (registro.estado !== 'rascunho') throw new Error('Versões publicadas são imutáveis.');
   checarDefinicao(dados, false);
   await updateDoc(doc(db, 'instrumentosClinicos', registro.id), {
-    ...dados, atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
+    ...dadosSerializaveis(dados), atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
   });
 }
 export async function publicarInstrumento(id: string, uid: string, nome: string): Promise<void> {

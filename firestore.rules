@@ -605,6 +605,17 @@ service cloud.firestore {
     }
 
     // Instrumentos clínicos: cadastros administrativos e versões publicadas imutáveis.
+    // Motor de fórmulas declarativas: estrutura limitada e sem avaliação dinâmica de código.
+    function validConfiguracaoFormula(data) {
+      return data is map
+        && data.keys().hasAll(['versaoEsquema', 'entradas', 'parametros', 'saidas'])
+        && data.keys().hasOnly(['versaoEsquema', 'entradas', 'parametros', 'saidas'])
+        && data.versaoEsquema == 1
+        && data.entradas is list && data.entradas.size() > 0 && data.entradas.size() <= 12
+        && data.parametros is list && data.parametros.size() <= 12
+        && data.saidas is list && data.saidas.size() > 0 && data.saidas.size() <= 8;
+    }
+
     function validInstrumentoClinico(data) {
       return data is map
         && data.keys().hasAll([
@@ -619,21 +630,46 @@ service cloud.firestore {
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
-          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId',
+          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula',
           'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
         && (!('modeloOrigemId' in data)
-          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar'])
+          || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar', 'ig_dum'])
         && boundedString(data.titulo, 180) && data.titulo.size() > 0
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
         && boundedString(data.instrucoes, 2500)
-        && data.tipoMotor == 'questionario_pontuado'
+        && data.tipoMotor in ['questionario_pontuado', 'formula_numerica']
         && data.protocoloIds is list && data.protocoloIds.size() <= 20
         && data.fontes is list && data.fontes.size() <= 20
-        && data.perguntas is list && data.perguntas.size() > 0 && data.perguntas.size() <= 50
+        && data.perguntas is list && data.perguntas.size() <= 50
         && data.faixas is list && data.faixas.size() <= 20
+        && (
+          (data.tipoMotor == 'questionario_pontuado'
+            && !('configuracaoFormula' in data)
+            && data.perguntas.size() > 0)
+          || (data.tipoMotor == 'formula_numerica'
+            && 'configuracaoFormula' in data
+            && validConfiguracaoFormula(data.configuracaoFormula)
+            && data.perguntas.size() == 0 && data.faixas.size() == 0)
+        )
+        && (!('modeloOrigemId' in data) || data.modeloOrigemId != 'ig_dum'
+          || (data.tipoMotor == 'formula_numerica'
+              && data.configuracaoFormula.entradas.size() == 2
+              && data.configuracaoFormula.parametros.size() == 1
+              && data.configuracaoFormula.parametros[0].chave == 'duracao_gestacao_dias'
+              && data.configuracaoFormula.parametros[0].valor == 280
+              && data.configuracaoFormula.saidas.size() == 2
+              && data.configuracaoFormula.saidas[0].chave == 'ig'
+              && data.configuracaoFormula.saidas[0].expressao.tipo == 'diferenca_dias'
+              && data.configuracaoFormula.saidas[0].expressao.inicio == 'dum'
+              && data.configuracaoFormula.saidas[0].expressao.fim == 'data_referencia'
+              && data.configuracaoFormula.saidas[1].chave == 'dpp'
+              && data.configuracaoFormula.saidas[1].expressao.tipo == 'adicionar_dias'
+              && data.configuracaoFormula.saidas[1].expressao.data == 'dum'
+              && data.configuracaoFormula.saidas[1].expressao.dias.tipo == 'parametro_numerico'
+              && data.configuracaoFormula.saidas[1].expressao.dias.chave == 'duracao_gestacao_dias'))
         && boundedString(data.ultimaRevisaoCientifica, 10)
         && boundedString(data.proximaRevisaoCientifica, 10)
         && boundedString(data.serieId, 128) && data.serieId.size() > 0
@@ -657,7 +693,7 @@ service cloud.firestore {
       return data.estado == 'publicado'
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
-        && data.faixas.size() > 0
+        && (data.tipoMotor == 'formula_numerica' || data.faixas.size() > 0)
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;
     }
@@ -701,7 +737,7 @@ service cloud.firestore {
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
-              'protocoloIds', 'fontes', 'perguntas', 'faixas',
+              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ]))

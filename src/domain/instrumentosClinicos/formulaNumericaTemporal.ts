@@ -1,0 +1,187 @@
+import type { ConfiguracaoFormulaClinica, TermoFormula } from './motores';
+
+type Saida = ConfiguracaoFormulaClinica['saidas'][number];
+type TipoValor = 'numero' | 'data';
+type Valor = { tipo: 'numero'; valor: number } | { tipo: 'data'; valor: number };
+type Resposta = { chave: string; titulo: string; formato: Saida['formato']; texto: string; valor: number | string; unidade?: string; alerta?: string };
+export type ResultadoFormula = { ok: true; resultados: Resposta[] } | { ok: false; erros: string[] };
+
+const MS_DIA = 24 * 60 * 60 * 1000;
+const CHAVE = /^[a-z][a-z0-9_]{0,39}$/;
+
+export function dataUTC(iso: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  if (ano < 1900 || ano > 2100 || mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+  const instante = Date.UTC(ano, mes - 1, dia);
+  const date = new Date(instante);
+  return date.getUTCFullYear()===ano && date.getUTCMonth()+1===mes && date.getUTCDate()===dia
+    ? instante : null;
+}
+export function isoUTC(instante: number): string {
+  return new Date(instante).toISOString().slice(0,10);
+}
+export function formatarDataBR(iso:string):string {
+  const t = dataUTC(iso);
+  if(t===null) return 'Data inválida';
+  const [a,m,d] = iso.split('-');
+  return `${d}/${m}/${a}`;
+}
+export function diasParaSemanasDias(dias: number): string {
+  if (!Number.isInteger(dias) || dias < 0) throw new Error('Intervalo de dias inválido.');
+  return `${Math.floor(dias/7)} semana(s) e ${dias%7} dia(s)`;
+}
+function referenciaValida(chave: string, config: ConfiguracaoFormulaClinica, tipo: 'data'|'numero'|'parametro'): boolean {
+  return tipo==='parametro' ? config.parametros.some(p=>p.chave===chave)
+    : config.entradas.some(e=>e.chave===chave && (e.tipo===tipo || (tipo==='numero' && e.tipo==='inteiro')));
+}
+/** Verificação estrita de AST antes de salvar ou publicar; limites contra recursão e estruturas não autorizadas. */
+function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica, profundidade=0): {tipo:TipoValor;erros:string[]} {
+  if(!expr || typeof expr!=='object' || profundidade>4) return {tipo:'numero',erros:['Expressão excede a complexidade permitida.']};
+  const erros:string[]=[];
+  if(expr.tipo==='constante') {
+    if(!Number.isFinite(expr.valor) || Math.abs(expr.valor)>1_000_000) erros.push('Constante numérica inválida.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='entrada_numerica') {
+    if(!referenciaValida(expr.chave,config,'numero')) erros.push('Entrada numérica não localizada.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='parametro_numerico') {
+    if(!referenciaValida(expr.chave,config,'parametro')) erros.push('Parâmetro numérico não localizado.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='diferenca_dias') {
+    if(!referenciaValida(expr.inicio,config,'data') || !referenciaValida(expr.fim,config,'data')) erros.push('Datas da diferença não localizadas.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='adicionar_dias') {
+    if(!referenciaValida(expr.data,config,'data')) erros.push('Data inicial não localizada.');
+    const dias=validarExpressao(expr.dias,config,profundidade+1);
+    if(dias.tipo!=='numero') erros.push('A soma de dias exige número.');
+    return {tipo:'data',erros:[...erros,...dias.erros]};
+  }
+  if(expr.tipo==='operacao') {
+    if(!['somar','subtrair','multiplicar','dividir','minimo','maximo'].includes(expr.operador)) erros.push('Operação não permitida.');
+    if(!Array.isArray(expr.termos) || expr.termos.length<2 || expr.termos.length>4) erros.push('Operação requer 2 a 4 termos.');
+    else for(const termo of expr.termos) {
+      const v=validarExpressao(termo,config,profundidade+1);
+      erros.push(...v.erros);
+      if(v.tipo!=='numero') erros.push('Operações aritméticas exigem entradas numéricas.');
+    }
+    return {tipo:'numero',erros};
+  }
+  return {tipo:'numero',erros:['Tipo de expressão não permitido.']};
+}
+export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undefined, modelo=''): string[] {
+  if(!c || c.versaoEsquema!==1) return ['Informe uma configuração de fórmula na versão 1.'];
+  const erros:string[]=[];
+  if(!Array.isArray(c.entradas) || c.entradas.length<1 || c.entradas.length>12) return ['Informe de 1 a 12 entradas.'];
+  if(!Array.isArray(c.parametros) || c.parametros.length>12) return ['Máximo de 12 parâmetros.'];
+  if(!Array.isArray(c.saidas) || c.saidas.length<1 || c.saidas.length>8) return ['Informe de 1 a 8 resultados.'];
+  const chaves=new Set<string>();
+  for(const campo of [...c.entradas,...c.parametros,...c.saidas]) {
+    if(!CHAVE.test(campo.chave) || chaves.has(campo.chave)) erros.push('Chaves inválidas ou repetidas em entradas, parâmetros ou saídas.');
+    chaves.add(campo.chave);
+    if(!campo.titulo?.trim() || campo.titulo.length>180) erros.push('Informe um título de até 180 caracteres em cada entrada, parâmetro e saída.');
+  }
+  for(const entrada of c.entradas) {
+    if(!['data','numero','inteiro'].includes(entrada.tipo)) erros.push('Fórmulas aceitam apenas data, número ou inteiro.');
+    if(!entrada.obrigatorio) erros.push('As entradas de fórmula precisam ser obrigatórias nesta versão.');
+    if(entrada.minimo!==undefined && (!Number.isFinite(entrada.minimo) || Math.abs(entrada.minimo)>1_000_000)) erros.push('Limite mínimo inválido.');
+    if(entrada.maximo!==undefined && (!Number.isFinite(entrada.maximo) || Math.abs(entrada.maximo)>1_000_000)) erros.push('Limite máximo inválido.');
+  }
+  for(const parametro of c.parametros) {
+    if(!Number.isFinite(parametro.valor) || Math.abs(parametro.valor)>1_000_000 || parametro.unidade.length>50)
+      erros.push('Parâmetro numérico ou unidade inválidos.');
+  }
+  for(const saida of c.saidas) {
+    if(!['numero','semanas_dias','data'].includes(saida.formato)) erros.push('Formato de saída não reconhecido.');
+    const aval=validarExpressao(saida.expressao,c);
+    erros.push(...aval.erros);
+    if((saida.formato==='data' && aval.tipo!=='data') || (saida.formato!=='data' && aval.tipo!=='numero'))
+      erros.push('O formato da saída não é compatível com o cálculo.');
+    if(saida.minimo!==undefined && (!Number.isFinite(saida.minimo) || saida.formato==='data')) erros.push('Limite mínimo incompatível.');
+    if(saida.maximo!==undefined && (!Number.isFinite(saida.maximo) || saida.formato==='data')) erros.push('Limite máximo incompatível.');
+    if(saida.minimo!==undefined && saida.maximo!==undefined && saida.minimo>saida.maximo)
+      erros.push('Limites da saída estão invertidos.');
+  }
+  if(modelo==='ig_dum') {
+    const dum=c.entradas.find(e=>e.chave==='dum'&&e.tipo==='data');
+    const ref=c.entradas.find(e=>e.chave==='data_referencia'&&e.tipo==='data');
+    const g=c.parametros.find(p=>p.chave==='duracao_gestacao_dias');
+    if(!dum || !ref || g?.valor!==280 || c.saidas.length!==2 ||
+      !c.saidas.some(s=>s.chave==='ig' && s.formato==='semanas_dias' && s.expressao.tipo==='diferenca_dias' && s.expressao.inicio==='dum' && s.expressao.fim==='data_referencia' && s.minimo===0 && s.maximo===315) ||
+      !c.saidas.some(s=>s.chave==='dpp' && s.formato==='data' && s.expressao.tipo==='adicionar_dias' && s.expressao.data==='dum' && s.expressao.dias.tipo==='parametro_numerico' && s.expressao.dias.chave==='duracao_gestacao_dias')) {
+      erros.push('O modelo IG pela DUM exige regra de 280 dias e datação cronológica. Para outro método, cadastre novo instrumento.');
+    }
+  }
+  return [...new Set(erros)];
+}
+function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:Map<string,number>,profundidade=0):Valor {
+  if(profundidade>4) throw new Error('Fórmula excedeu o limite de operações.');
+  if(expr.tipo==='constante') return {tipo:'numero',valor:expr.valor};
+  if(expr.tipo==='entrada_numerica') return inputs[expr.chave];
+  if(expr.tipo==='parametro_numerico') return {tipo:'numero',valor:params.get(expr.chave)!};
+  if(expr.tipo==='diferenca_dias') return {tipo:'numero',valor:(inputs[expr.fim].valor-inputs[expr.inicio].valor)/MS_DIA};
+  if(expr.tipo==='adicionar_dias') {
+    const dias=calcularExpressao(expr.dias,inputs,params,profundidade+1);
+    if(!Number.isInteger(dias.valor)) throw new Error('Somente dias inteiros podem ser adicionados a uma data.');
+    return {tipo:'data',valor:inputs[expr.data].valor+dias.valor*MS_DIA};
+  }
+  const valores=expr.termos.map(e=>calcularExpressao(e,inputs,params,profundidade+1).valor);
+  const [primeiro,...outros]=valores;
+  let valor=primeiro;
+  if(expr.operador==='somar') valor=valores.reduce((a,b)=>a+b,0);
+  else if(expr.operador==='subtrair') valor=outros.reduce((a,b)=>a-b,primeiro);
+  else if(expr.operador==='multiplicar') valor=valores.reduce((a,b)=>a*b,1);
+  else if(expr.operador==='dividir') valor=outros.reduce((a,b)=>{if(b===0)throw new Error('Divisão por zero.');return a/b;},primeiro);
+  else if(expr.operador==='minimo') valor=Math.min(...valores);
+  else if(expr.operador==='maximo') valor=Math.max(...valores);
+  if(!Number.isFinite(valor)) throw new Error('Resultado numérico fora dos limites.');
+  return {tipo:'numero',valor};
+}
+
+/** Simulação administrativa. Não lê, grava ou altera dados clínicos de pacientes. */
+export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<string,string>,modelo=''):ResultadoFormula {
+  const erros=validarConfiguracaoFormula(c,modelo);
+  if(erros.length) return {ok:false,erros};
+  const entradas:Record<string,Valor>={};
+  for(const campo of c.entradas) {
+    const texto=respostas[campo.chave]?.trim()??'';
+    if(!texto)return {ok:false,erros:[`Preencha ${campo.titulo}.`]};
+    if(campo.tipo==='data') {
+      const valor=dataUTC(texto);
+      if(valor===null) return {ok:false,erros:[`Data inválida: ${campo.titulo}.`]};
+      entradas[campo.chave]={tipo:'data',valor};
+    } else {
+      if(!/^-?\d+(?:\.\d+)?$/.test(texto))return {ok:false,erros:[`Número inválido: ${campo.titulo}.`]};
+      const valor=Number(texto);
+      if(!Number.isFinite(valor) || (campo.tipo==='inteiro'&&!Number.isInteger(valor)) ||
+        (campo.minimo!==undefined && valor<campo.minimo) || (campo.maximo!==undefined && valor>campo.maximo))
+        return {ok:false,erros:[`Valor fora dos limites: ${campo.titulo}.`]};
+      entradas[campo.chave]={tipo:'numero',valor};
+    }
+  }
+  const parametros=new Map(c.parametros.map(p=>[p.chave,p.valor]));
+  try {
+    const resultados:Resposta[]=c.saidas.map(s=>{
+      const v=calcularExpressao(s.expressao,entradas,parametros);
+      if(s.formato==='semanas_dias' && (!Number.isInteger(v.valor) || v.valor<0)) throw new Error('A idade gestacional não pode ser negativa.');
+      if(s.minimo!==undefined && v.valor<s.minimo || s.maximo!==undefined && v.valor>s.maximo)
+        throw new Error(`${s.titulo}: valor fora do intervalo válido. Revise as datas e o método de datação.`);
+      if(s.formato==='data') {
+        const iso=isoUTC(v.valor);
+        if(dataUTC(iso)===null)throw new Error('A data calculada está fora dos limites permitidos.');
+        return {chave:s.chave,titulo:s.titulo,formato:s.formato,texto:formatarDataBR(iso),valor:iso};
+      }
+      return {chave:s.chave,titulo:s.titulo,formato:s.formato,
+        texto:s.formato==='semanas_dias'?diasParaSemanasDias(v.valor):String(Number(v.valor.toFixed(4))),
+        valor:v.valor,unidade:s.unidade,
+        ...(s.alertaAcima!==undefined && v.valor>s.alertaAcima ? {alerta:'Resultado exige revisão clínica: acima do limite de atenção configurado.'}:{})};
+    });
+    return {ok:true,resultados};
+  } catch(e) {
+    return {ok:false,erros:[e instanceof Error?e.message:'Não foi possível calcular.']};
+  }
+}

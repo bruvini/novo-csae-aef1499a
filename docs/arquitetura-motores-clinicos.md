@@ -1,16 +1,16 @@
 # Escalas e Calculadoras — contrato de evolução dos motores
 
 ## Estado atual
-O Portal CSAE Floripa 2.0 persiste instrumentos na coleção `instrumentosClinicos` e atualmente implementa apenas o motor `questionario_pontuado`: perguntas com alternativas de pontuação fixa, somatório e faixas de interpretação. Os oito modelos e registros já cadastrados permanecem no mesmo formato; não há migração retroativa.
+O Portal CSAE Floripa 2.0 persiste instrumentos na coleção `instrumentosClinicos` e atualmente implementa os motores `questionario_pontuado` e `formula_numerica`: perguntas com alternativas de pontuação fixa, somatório e faixas de interpretação. Os oito modelos e registros já cadastrados permanecem no mesmo formato; não há migração retroativa.
 
-A lista tipada de motores e os contratos futuros estão em `src/domain/instrumentosClinicos/motores.ts`. Os tipos futuros não estão liberados para cadastro ou publicação enquanto não existirem editor, interpretador, simulador, testes, validação clínica e regras Firestore compatíveis.
+A lista tipada de motores e os contratos futuros estão em `src/domain/instrumentosClinicos/motores.ts`. Os demais tipos futuros não estão liberados para cadastro ou publicação enquanto não existirem editor, interpretador, simulador, testes, validação clínica e regras Firestore compatíveis.
 
 ## Motores previstos
 
 | Motor | Entrada | Cálculo / lógica | Candidatos |
 |---|---|---|---|
 | Questionário pontuado (pronto) | Resposta única por item | Soma de pontos + faixas | CAGE, AUDIT, Braden, FLACC, CIWA-Ar |
-| Fórmula numérica / temporal | Números, datas, unidades | Operações permitidas em AST; nunca `eval` | Idade gestacional pela DUM; componentes quantitativos de PUSH |
+| Fórmula numérica / temporal (**pronto para cadastro administrativo**) | Números, datas, unidades | Operações permitidas em AST; nunca `eval` | Idade gestacional pela DUM; outros cálculos numéricos parametrizados |
 | Classificador de critérios | Achados e respostas clínicas | Comparações combinadas com AND/OR e precedência | Sinais clínicos de desidratação |
 | Tabela de referência | Idade, sexo e variáveis contextualizadas | Consulta a tabela versionada, limites e inclusividade | Valores laboratoriais, categorias de risco |
 | Curvas de referência | Medidas antropométricas e datas | Referência científica versionada, interpolação validada | Percentis e escores-z infantis |
@@ -32,7 +32,16 @@ A lista tipada de motores e os contratos futuros estão em `src/domain/instrumen
 - **Publicado:** a ação administrativa retira a versão da lista ativa por `estado: arquivado`, preservando perguntas, pontuações, fontes, autoria e publicação original. Permite restauração explícita.
 - **Arquivado:** permanece acessível no filtro específico. Não pode ser fisicamente excluído nem ter os critérios clínicos modificados.
 
-O uso de `tipoMotor` permanece restrito a `questionario_pontuado` em produção enquanto os demais motores forem apenas contratos planejados.
+O uso de `tipoMotor` permite `questionario_pontuado` ou `formula_numerica` no cadastro administrativo. Os demais motores seguem planejados. Nenhum instrumento é aplicado em prontuário nesta etapa.
 
 ## Próxima etapa recomendada
-Escolher **um instrumento** de motor diferente e validá-lo de ponta a ponta, começando por uma fórmula numérica/temporal simples com parâmetros verificáveis (por exemplo, idade gestacional baseada na DUM e data de referência, com regras sobre DUM desconhecida e fontes do Protocolo de Florianópolis). Só depois generalizar o editor para outras fórmulas ou tabelas.
+**Motor numérico/temporal implementado:** editor de entradas tipadas (data, número, inteiro), parâmetros e saídas, com expressões pré-definidas e simulador sem dados de pacientes. Modelo inicial: IG e DPP pela DUM.
+- IG = diferença entre data de avaliação e primeiro dia da DUM em dias completos, apresentada em semanas inteiras e dias restantes.
+- DPP = DUM + 280 dias corridos, com parâmetro congelado nesse modelo.
+- Datas inválidas, DUM posterior à avaliação e IG fora da janela administrativa 0–315 dias são recusadas; acima de 42 semanas é emitido alerta.
+- Fórmulas não aceitam código arbitrário. São permitidas diferenças entre datas, soma de dias a uma data e operações aritméticas limitadas entre fontes e parâmetros.
+- A DUM conhecida e confiável é requisito clínico. A estimativa não substitui avaliação obstétrica/ecográfica quando indicada.
+- Metadados, versões, fontes e protocolos seguem as mesmas regras do catálogo. O modelo só é gravado quando o gestor salvar e só é publicado ao confirmar a publicação.
+- Referências: Protocolos de Enfermagem de Florianópolis, Vol. 3, seção sobre datação gestacional e ultrassonografia; Ministério da Saúde, Atenção ao Pré-Natal de Baixo Risco (CAB 32); Protocolo de Enfermagem para Pré-Natal de Risco Habitual (Biblioteca Cofen, 2024).
+
+**Próximo passo:** validar a aplicação do instrumento no fluxo de Avaliação de Enfermagem, com permissões, referência à versão publicada e registro de resultados apenas quando o profissional decidir incorporá-los ao atendimento.

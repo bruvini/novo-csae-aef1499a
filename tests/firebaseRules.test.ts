@@ -158,6 +158,52 @@ test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera,
   }));
 });
 
+test('motor numérico temporal: grava DUM, publica, protege versões e recusa alteração dos 280 dias', async () => {
+  await seedProfile('gestor-formula', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
+  await seedProfile('enfermeiro-formula', 'Liberado', { paginasPermitidas: ['ProcessoEnfermagem'] });
+  const gestor=environment.authenticatedContext('gestor-formula').firestore();
+  const enfermeiro=environment.authenticatedContext('enfermeiro-formula').firestore();
+  const dados={
+    titulo:'Idade gestacional pela DUM',sigla:'IG-DUM',descricao:'Cálculo a partir do primeiro dia da última menstruação.',
+    instrucoes:'Conferir a confiabilidade da DUM e exames relevantes.',
+    tipoMotor:'formula_numerica',modeloOrigemId:'ig_dum',
+    perguntas:[],faixas:[],protocoloIds:['protocolo-3'],
+    fontes:[{id:'f1',tipo:'protocolo',titulo:'Volume 3 de Florianópolis',url:'',anoOuVersao:'',observacoes:''}],
+    configuracaoFormula:{
+      versaoEsquema:1,
+      entradas:[
+        {chave:'dum',titulo:'DUM',tipo:'data',obrigatorio:true},
+        {chave:'data_referencia',titulo:'Data da consulta',tipo:'data',obrigatorio:true},
+      ],
+      parametros:[{chave:'duracao_gestacao_dias',titulo:'DPP',valor:280,unidade:'dias'}],
+      saidas:[
+        {chave:'ig',titulo:'Idade gestacional',formato:'semanas_dias',
+          expressao:{tipo:'diferenca_dias',inicio:'dum',fim:'data_referencia'},minimo:0,maximo:315,alertaAcima:294},
+        {chave:'dpp',titulo:'DPP',formato:'data',
+          expressao:{tipo:'adicionar_dias',data:'dum',dias:{tipo:'parametro_numerico',chave:'duracao_gestacao_dias'}}},
+      ],
+    },
+    ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',
+    serieId:'modelo_ig_dum',versao:1,origemVersaoId:'',estado:'rascunho',
+    criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),
+    criadoPorUid:'gestor-formula',criadoPorNome:'Gestora',
+    atualizadoPorUid:'gestor-formula',atualizadoPorNome:'Gestora',
+  };
+  const registro=doc(gestor,'instrumentosClinicos','modelo_ig_dum');
+  await assertFails(setDoc(doc(enfermeiro,'instrumentosClinicos','nao-autorizado'),dados));
+  await assertFails(setDoc(doc(gestor,'instrumentosClinicos','formula-invalida'),{
+    ...dados,serieId:'formula-invalida',
+    configuracaoFormula:{...dados.configuracaoFormula,parametros:[
+      {chave:'duracao_gestacao_dias',titulo:'DPP',valor:300,unidade:'dias'},
+    ]},
+    criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(registro,dados));
+  await assertSucceeds(getDoc(registro));
+  await assertSucceeds(updateDoc(registro,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+  await assertFails(updateDoc(registro,{descricao:'Alteração depois da publicação',atualizadoEm:serverTimestamp()}));
+  await assertFails(deleteDoc(registro));
+});
 test('regras do catálogo aceitam natureza diagnóstica homologada e rejeitam valores inventados', async () => {
   await seedProfile('gestor-catalogo', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });
   const db = environment.authenticatedContext('gestor-catalogo').firestore();
