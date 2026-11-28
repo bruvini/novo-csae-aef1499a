@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import AuthenticatedLayout from '@/components/AuthenticatedLayout';
 import ExportarCatalogoModal from '@/components/gestao-conteudos/ExportarCatalogoModal';
 import SugestoesIntervencoes from '@/components/gestao-conteudos/SugestoesIntervencoes';
+import InstrumentosClinicos from '@/components/gestao-conteudos/InstrumentosClinicos';
 import { useSearchParams } from 'react-router-dom';
 
 const GestaoConteudos = () => {
@@ -78,6 +79,9 @@ const GestaoConteudos = () => {
                 <TabsTrigger value="sugestoes" className="rounded-none border-b-2 border-transparent data-[state=active]:border-csae-green-600 data-[state=active]:bg-white h-12 px-6">
                   Sugestões de Intervenções
                 </TabsTrigger>
+                <TabsTrigger value="instrumentos-clinicos" className="rounded-none border-b-2 border-transparent data-[state=active]:border-csae-green-600 data-[state=active]:bg-white h-12 px-6">
+                  Escalas e Calculadoras
+                </TabsTrigger>
                 {sessionData?.ehAdmin && (
                   <TabsTrigger value="documentos-legais" className="rounded-none border-b-2 border-transparent data-[state=active]:border-csae-green-600 data-[state=active]:bg-white h-12 px-6">
                     <FileText className="mr-2 h-4 w-4" /> Documentos Legais
@@ -117,6 +121,9 @@ const GestaoConteudos = () => {
                 </TabsContent>
                 <TabsContent value="sugestoes" className="mt-0">
                   <SugestoesIntervencoes />
+                </TabsContent>
+                <TabsContent value="instrumentos-clinicos" className="mt-0">
+                  <InstrumentosClinicos />
                 </TabsContent>
                 {sessionData?.ehAdmin && (
                   <TabsContent value="documentos-legais" className="mt-0">

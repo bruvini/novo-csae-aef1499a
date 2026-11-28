@@ -604,6 +604,107 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Instrumentos clínicos: cadastros administrativos e versões publicadas imutáveis.
+    function validInstrumentoClinico(data) {
+      return data is map
+        && data.keys().hasAll([
+          'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor', 'protocoloIds',
+          'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
+          'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
+          'criadoEm', 'atualizadoEm', 'criadoPorUid', 'criadoPorNome',
+          'atualizadoPorUid', 'atualizadoPorNome'
+        ])
+        && data.keys().hasOnly([
+          'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor', 'protocoloIds',
+          'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
+          'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
+          'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
+          'atualizadoPorUid', 'atualizadoPorNome'
+        ])
+        && boundedString(data.titulo, 180) && data.titulo.size() > 0
+        && boundedString(data.sigla, 35)
+        && boundedString(data.descricao, 1500) && data.descricao.size() > 0
+        && boundedString(data.instrucoes, 2500)
+        && data.tipoMotor == 'questionario_pontuado'
+        && data.protocoloIds is list && data.protocoloIds.size() <= 20
+        && data.fontes is list && data.fontes.size() <= 20
+        && data.perguntas is list && data.perguntas.size() > 0 && data.perguntas.size() <= 50
+        && data.faixas is list && data.faixas.size() <= 20
+        && boundedString(data.ultimaRevisaoCientifica, 10)
+        && boundedString(data.proximaRevisaoCientifica, 10)
+        && boundedString(data.serieId, 128) && data.serieId.size() > 0
+        && data.versao is int && data.versao >= 1 && data.versao <= 1000
+        && boundedString(data.origemVersaoId, 128)
+        && data.estado in ['rascunho', 'publicado']
+        && data.criadoEm is timestamp && data.atualizadoEm is timestamp
+        && boundedString(data.criadoPorUid, 128) && data.criadoPorUid.size() > 0
+        && boundedString(data.atualizadoPorUid, 128) && data.atualizadoPorUid.size() > 0
+        && boundedString(data.criadoPorNome, 180)
+        && boundedString(data.atualizadoPorNome, 180);
+    }
+
+    function validInstrumentoPublicado(data) {
+      return data.estado == 'publicado'
+        && data.protocoloIds.size() > 0
+        && data.fontes.size() > 0
+        && data.faixas.size() > 0
+        && 'publicadoEm' in data
+        && data.publicadoEm is timestamp;
+    }
+
+    function validOrigemVersao(data, instrumentoId) {
+      return (data.versao == 1
+            && data.serieId == instrumentoId
+            && data.origemVersaoId == '')
+        || (data.versao > 1
+            && data.origemVersaoId.size() > 0
+            && exists(/databases/$(database)/documents/instrumentosClinicos/$(data.origemVersaoId))
+            && get(/databases/$(database)/documents/instrumentosClinicos/$(data.origemVersaoId)).data.estado == 'publicado'
+            && get(/databases/$(database)/documents/instrumentosClinicos/$(data.origemVersaoId)).data.serieId == data.serieId
+            && get(/databases/$(database)/documents/instrumentosClinicos/$(data.origemVersaoId)).data.versao + 1 == data.versao);
+    }
+
+    match /instrumentosClinicos/{instrumentoId} {
+      allow get, list: if canManageContent();
+      allow create: if canManageContent()
+        && validInstrumentoClinico(request.resource.data)
+        && request.resource.data.estado == 'rascunho'
+        && !('publicadoEm' in request.resource.data)
+        && validOrigemVersao(request.resource.data, instrumentoId)
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.atualizadoEm == request.time
+        && request.resource.data.criadoPorUid == request.auth.uid
+        && request.resource.data.atualizadoPorUid == request.auth.uid;
+      allow update: if canManageContent()
+        && resource.data.estado == 'rascunho'
+        && validInstrumentoClinico(request.resource.data)
+        && request.resource.data.atualizadoEm == request.time
+        && request.resource.data.atualizadoPorUid == request.auth.uid
+        && request.resource.data.criadoEm == resource.data.criadoEm
+        && request.resource.data.criadoPorUid == resource.data.criadoPorUid
+        && request.resource.data.criadoPorNome == resource.data.criadoPorNome
+        && request.resource.data.serieId == resource.data.serieId
+        && request.resource.data.versao == resource.data.versao
+        && request.resource.data.origemVersaoId == resource.data.origemVersaoId
+        && (
+          (request.resource.data.estado == 'rascunho'
+            && !('publicadoEm' in request.resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
+              'protocoloIds', 'fontes', 'perguntas', 'faixas',
+              'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
+              'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
+            ]))
+          || (validInstrumentoPublicado(request.resource.data)
+            && request.resource.data.publicadoEm == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'publicadoEm', 'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
+            ]))
+        );
+      // Não excluir dados ou sobrescrever uma versão publicada.
+      allow delete: if false;
+    }
+
     match /{catalog}/{documentId} {
       allow read: if catalog in ['ExamesLabImagem', 'RevisaoSistemas', 'SinaisVitais', 'rolEnfermagem', 'diagnosticosEnfermagem', 'subconjuntosEnfermagem']
         && (hasPage('ProcessoEnfermagem') || canManageContent());

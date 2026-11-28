@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calculator, Eye, Pencil, Plus, RotateCcw, Search, Layers, FilterX, BookOpen, CalendarClock } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/AuthContext';
+import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listarReferenciasClinicas } from '@/services/bancodados/instrumentosClinicosDB';
+import { filtrarInstrumentos, obterNomes, revisarSituacao } from '@/utils/instrumentosClinicos';
+import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
+import FormularioInstrumento from './FormularioInstrumento';
+
+function formatarData(value: InstrumentoRegistro['atualizadoEm'] | undefined): string {
+  try {
+    return value?.toDate().toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) ?? '—';
+  } catch { return '—'; }
+}
+function situacaoRevisao(data: string) {
+  const estado=revisarSituacao(data);
+  return estado==='pendente'?'Revisão prevista vencida':estado==='em_dia'?'Revisão prevista em dia':'Sem prazo de revisão';
+}
+export default function InstrumentosClinicos() {
+  const { sessionData } = useAuth();
+  const { toast } = useToast();
+  const [registros,setRegistros]=useState<InstrumentoRegistro[]>([]);
+  const [referencias,setReferencias]=useState<ReferenciaClinica[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [erro,setErro]=useState('');
+  const [busca,setBusca]=useState('');
+  const [protocoloId,setProtocoloId]=useState('todos');
+  const [nhbId,setNhbId]=useState('todos');
+  const [estado,setEstado]=useState('todos');
+  const [revisao,setRevisao]=useState('todos');
+  const [mostrarHistorico,setMostrarHistorico]=useState(false);
+  const [formOpen,setFormOpen]=useState(false);
+  const [edicao,setEdicao]=useState<InstrumentoRegistro | null>(null);
+  const [visualizacao,setVisualizacao]=useState<InstrumentoRegistro | null>(null);
+  const [busy,setBusy]=useState(false);
+  const podeGerenciar=Boolean(sessionData?.ehAdmin || (sessionData?.gestorConteudos && sessionData.paginasPermitidas?.includes('GestaoConteudos')));
+
+  const carregar=useCallback(async()=>{
+    setLoading(true);setErro('');
+    try {
+      const [instrumentos,refs]=await Promise.all([listarInstrumentosClinicos(),listarReferenciasClinicas()]);
+      setRegistros(instrumentos);setReferencias(refs);
+    } catch(e) {
+      setErro(e instanceof Error?e.message:'Erro ao carregar o catálogo.');
+    } finally { setLoading(false); }
+  },[]);
+  useEffect(()=>{ if(podeGerenciar) void carregar();else setLoading(false);},[carregar,podeGerenciar]);
+  const protocolos=useMemo(()=>referencias.filter(ehProtocolo).sort((a,b)=>(a.volumeProtocolo??999)-(b.volumeProtocolo??999)||a.tituloSubconjunto.localeCompare(b.tituloSubconjunto)),[referencias]);
+  const nhbs=useMemo(()=>referencias.filter(ehNHB).sort((a,b)=>a.tituloSubconjunto.localeCompare(b.tituloSubconjunto)),[referencias]);
+  const maisRecentes=useMemo(()=>{
+    if(mostrarHistorico)return registros;
+    const porSerie=new Map<string,InstrumentoRegistro>();
+    for(const item of registros){
+      const anterior=porSerie.get(item.serieId);
+      if(!anterior || item.versao>anterior.versao) porSerie.set(item.serieId,item);
+    }
+    return [...porSerie.values()];
+  },[registros,mostrarHistorico]);
+  const filtrados=useMemo(()=>filtrarInstrumentos(maisRecentes,{
+    busca, protocoloId:protocoloId==='todos'?'':protocoloId, nhbId:nhbId==='todos'?'':nhbId,
+    estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao,
+  }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao]);
+  function abrirNovo(){setEdicao(null);setFormOpen(true);}
+  function abrirEdicao(reg:InstrumentoRegistro){setEdicao(reg);setFormOpen(true);}
+  async function gerarVersao(reg:InstrumentoRegistro){
+    setBusy(true);
+    try {
+      const existente=registros.find(r=>r.serieId===reg.serieId && r.versao===reg.versao+1);
+      if(existente){abrirEdicao(existente);return;}
+      await criarNovaVersao(reg,sessionData?.uid ?? '',sessionData?.nomeCompleto ?? '');
+      await carregar();
+      toast({title:'Nova versão criada',description:'Abra a versão em rascunho para revisar e publicar.'});
+    } catch(e) {
+      toast({title:'Falha ao criar versão',description:e instanceof Error?e.message:'Erro inesperado.',variant:'destructive'});
+    } finally {setBusy(false);}
+  }
+  if(!podeGerenciar) return <div className="p-4 text-sm text-red-700">Acesso restrito à Gestão de Conteúdos.</div>;
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 className="text-xl font-semibold text-csae-green-800 flex items-center gap-2"><Calculator className="w-5 h-5"/> Escalas e Calculadoras</h3>
+        <p className="text-sm text-muted-foreground">Cadastro de instrumentos clínicos. Nesta primeira versão, apenas questionários pontuados; aplicação nas consultas será uma entrega posterior.</p>
+      </div>
+      <Button onClick={abrirNovo}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
+    </div>
+    <div className="rounded-xl border bg-slate-50/50 p-3 space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+        <div className="relative lg:col-span-2">
+          <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3"/>
+          <Input className="pl-9" aria-label="Pesquisar instrumentos" placeholder="Buscar nome, sigla ou descrição" value={busca} onChange={e=>setBusca(e.target.value)}/>
+        </div>
+        <Select value={protocoloId} onValueChange={setProtocoloId}>
+          <SelectTrigger aria-label="Filtrar por protocolo"><SelectValue placeholder="Protocolo"/></SelectTrigger>
+          <SelectContent><SelectItem value="todos">Todos os protocolos</SelectItem>{protocolos.map(p=><SelectItem key={p.id} value={p.id}>{p.tituloSubconjunto}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={nhbId} onValueChange={setNhbId}>
+          <SelectTrigger aria-label="Filtrar por NHB"><SelectValue placeholder="NHB"/></SelectTrigger>
+          <SelectContent><SelectItem value="todos">Todas as NHBs</SelectItem>{nhbs.map(n=><SelectItem key={n.id} value={n.id}>{n.tituloSubconjunto}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={estado} onValueChange={setEstado}>
+          <SelectTrigger aria-label="Filtrar por situação"><SelectValue placeholder="Situação"/></SelectTrigger>
+          <SelectContent><SelectItem value="todos">Todas as situações</SelectItem><SelectItem value="rascunho">Rascunhos</SelectItem><SelectItem value="publicado">Publicados</SelectItem></SelectContent>
+        </Select>
+      </div>
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={revisao} onValueChange={setRevisao}>
+            <SelectTrigger className="w-[215px]" aria-label="Filtrar revisão científica"><SelectValue/></SelectTrigger>
+            <SelectContent><SelectItem value="todos">Todas as revisões</SelectItem><SelectItem value="em_dia">Revisão em dia</SelectItem><SelectItem value="pendente">Revisão prevista vencida</SelectItem><SelectItem value="sem_prazo">Sem prazo de revisão</SelectItem></SelectContent>
+          </Select>
+          <label className="flex items-center gap-2 text-sm cursor-pointer"><Checkbox checked={mostrarHistorico} onCheckedChange={v=>setMostrarHistorico(!!v)}/> Mostrar versões anteriores</label>
+        </div>
+        <Button variant="ghost" size="sm" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMostrarHistorico(false);}}><FilterX className="w-4 h-4 mr-1"/> Limpar filtros</Button>
+      </div>
+    </div>
+    {loading ? <div className="space-y-3 animate-pulse">{[1,2,3].map(n=><div key={n} className="h-14 bg-slate-100 rounded-lg"/>)}</div> :
+    erro ? <div className="rounded-lg border border-red-200 p-4 text-red-700 space-y-2"><p>Não foi possível carregar o catálogo: {erro}</p><Button variant="outline" size="sm" onClick={()=>void carregar()}>Tentar novamente</Button></div> :
+    <>
+      <p className="text-xs text-muted-foreground">{filtrados.length} instrumento(s) nesta visualização · {registros.length} versão(ões) cadastrada(s)</p>
+      {!filtrados.length ? <div className="rounded-xl border p-9 text-center space-y-3">
+        <Layers className="w-8 h-8 mx-auto text-muted-foreground"/>
+        <p className="font-medium">{registros.length?'Nenhum instrumento corresponde aos filtros.':'Nenhum instrumento cadastrado.'}</p>
+        <p className="text-sm text-muted-foreground">Você pode começar pelo modelo CAGE no botão Cadastrar instrumento.</p>
+      </div>:
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>Instrumento</TableHead><TableHead>Protocolos</TableHead><TableHead>NHBs sugeridas</TableHead>
+            <TableHead>Situação</TableHead><TableHead>Versão / atualização</TableHead><TableHead>Revisão</TableHead><TableHead className="text-right">Ações</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{filtrados.map(r=><TableRow key={r.id}>
+            <TableCell className="min-w-[190px]">
+              <div className="font-medium">{r.titulo}</div>
+              <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · Questionário pontuado</div>
+            </TableCell>
+            <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
+            <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set(r.faixas.flatMap(f=>f.nhbIds))],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
+            <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':'Rascunho'}</Badge></TableCell>
+            <TableCell><div className="text-sm">v{r.versao}</div><div className="text-xs text-muted-foreground whitespace-nowrap">{formatarData(r.atualizadoEm)}</div></TableCell>
+            <TableCell className="min-w-[142px]"><span className={revisarSituacao(r.proximaRevisaoCientifica)==='pendente'?'text-amber-700 text-xs':'text-xs text-muted-foreground'}>{situacaoRevisao(r.proximaRevisaoCientifica)}</span></TableCell>
+            <TableCell><div className="flex justify-end gap-1">
+              <Button size="sm" variant="outline" onClick={()=>setVisualizacao(r)} title="Visualizar"><Eye className="w-4 h-4"/></Button>
+              {r.estado==='rascunho' ? <Button size="sm" variant="outline" onClick={()=>abrirEdicao(r)} title="Editar rascunho"><Pencil className="w-4 h-4"/></Button>
+              : <Button size="sm" variant="outline" disabled={busy || registros.some(other=>other.serieId===r.serieId && other.versao>r.versao)} onClick={()=>void gerarVersao(r)} title="Criar nova versão"><RotateCcw className="w-4 h-4"/></Button>}
+            </div></TableCell>
+          </TableRow>)}</TableBody>
+        </Table>
+      </div>}
+    </>}
+    <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao}
+      protocolos={protocolos} nhbs={nhbs} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onSaved={()=>void carregar()}/>
+    <Dialog open={!!visualizacao} onOpenChange={v=>!v&&setVisualizacao(null)}>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>{visualizacao?.titulo}</DialogTitle><DialogDescription>Consulta administrativa da definição e versão do instrumento.</DialogDescription></DialogHeader>
+        {visualizacao && <div className="space-y-4 text-sm">
+          <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">Questionário pontuado</Badge></div>
+          <p>{visualizacao.descricao}</p>
+          {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
+          <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
+          <div><strong>Perguntas:</strong><div className="space-y-2 mt-2">
+            {visualizacao.perguntas.map((p,i)=><div key={p.id} className="rounded-lg border p-3"><p className="font-medium">{i+1}. {p.texto}</p><p className="text-xs text-muted-foreground mt-1">{p.alternativas.map(a=>`${a.texto}: ${a.pontos} ponto(s)`).join(' · ')}</p></div>)}
+          </div></div>
+          <div><strong>Interpretações:</strong><div className="space-y-2 mt-2">
+            {visualizacao.faixas.map(f=><div key={f.id} className="rounded-lg bg-slate-50 p-3"><p className="font-medium">{f.minimo}–{f.maximo}: {f.titulo}</p><p>{f.significado}</p>{f.nhbIds.length>0&&<p className="text-xs text-amber-700 mt-1">NHBs sugeridas: {obterNomes(f.nhbIds,nhbs).join(', ')}</p>}</div>)}
+          </div></div>
+          <div className="space-y-1"><strong>Fontes e referências:</strong>
+            {visualizacao.fontes.map(f=><div key={f.id} className="border-b pb-2"><p>{f.titulo} {f.anoOuVersao&&<span className="text-muted-foreground">· {f.anoOuVersao}</span>}</p>
+              {f.url.startsWith('https://')&&<a className="text-csae-green-700 underline break-all" href={f.url} target="_blank" rel="noopener noreferrer">{f.url}</a>}
+              {f.observacoes&&<p className="text-xs text-muted-foreground">{f.observacoes}</p>}
+            </div>)}
+          </div>
+          <div className="rounded-lg border p-3 text-xs space-y-1">
+            <div className="flex items-center gap-2 font-semibold"><CalendarClock className="h-4 w-4"/> Histórico e revisão</div>
+            <p>Criado: {formatarData(visualizacao.criadoEm)} · por {visualizacao.criadoPorNome || visualizacao.criadoPorUid}</p>
+            <p>Atualizado: {formatarData(visualizacao.atualizadoEm)} · por {visualizacao.atualizadoPorNome || visualizacao.atualizadoPorUid}</p>
+            {visualizacao.publicadoEm&&<p>Publicado em: {formatarData(visualizacao.publicadoEm)}</p>}
+            <p>Revisão científica: {visualizacao.ultimaRevisaoCientifica || 'Não informada'} · {situacaoRevisao(visualizacao.proximaRevisaoCientifica)}</p>
+            <p className="text-muted-foreground">A última edição não determina, isoladamente, a validade científica do instrumento.</p>
+          </div>
+          <Button variant="outline" className="w-full" onClick={()=>setVisualizacao(null)}><BookOpen className="w-4 h-4 mr-2"/> Fechar detalhes</Button>
+        </div>}
+      </DialogContent>
+    </Dialog>
+  </div>;
+}
