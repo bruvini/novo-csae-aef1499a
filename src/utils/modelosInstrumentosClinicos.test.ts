@@ -91,3 +91,15 @@ test('modelos com questões documentais problemáticas exigem conferência clín
   assert.match(dai?.aviso??'',/sobreposição/i);
   assert.match(ciwa?.aviso??'',/conferir/i);
 });
+
+import {catalogoModelosDisponiveis} from '@/domain/instrumentosClinicos/catalogoModelos';
+test('catálogo unificado: todos os motores, sem duplicidade, vazio quando todos já cadastrados',()=>{
+ const todos=catalogoModelosDisponiveis([]);
+ assert.equal(todos.length,45);assert.equal(new Set(todos.map(m=>m.id)).size,todos.length);assert.equal(new Set(todos.map(m=>m.motor)).size,5);
+ const regs=todos.map((m,i)=>({...m.montar(protocolos),id:m.id,serieId:m.id,versao:1,origemVersaoId:'',estado:['rascunho','publicado','arquivado'][i%3]} as InstrumentoRegistro));
+ for(const [i,m] of todos.entries()){assert.equal(regs[i].modeloOrigemId,m.id);assert.equal(regs[i].tipoMotor,m.motor);assert.equal(regs[i].configuracaoGuiada,undefined);}
+ assert.deepEqual(catalogoModelosDisponiveis(regs),[]);
+ const ids=['cage','imc_adulto','criterios_pe_diabetico','tabela_fr_pediatrica','curva_oms_peso_idade','guiado_ldl_friedewald'];
+ const restantes=catalogoModelosDisponiveis(regs.filter(r=>!ids.includes(r.modeloOrigemId??'')));
+ assert.deepEqual(restantes.map(m=>m.id).sort(),ids.sort());
+});

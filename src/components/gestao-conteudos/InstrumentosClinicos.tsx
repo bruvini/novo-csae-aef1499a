@@ -208,15 +208,6 @@ export default function InstrumentosClinicos() {
         </Table>
       </div>}
     </>}
-    <div className="rounded-lg border bg-white px-4 py-3">
-      <h4 className="text-sm font-semibold mb-1">Motores de cálculo disponíveis</h4>
-      <p className="text-xs text-muted-foreground mb-2">Os cinco motores estão disponíveis no cadastro administrativo. As curvas iniciais utilizam os padrões OMS 2006; a integração assistencial permanece futura.</p>
-      <div className="flex flex-wrap gap-2">
-        {CATALOGO_MOTORES.map(m=>(
-          <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo}</span>
-        ))}
-      </div>
-    </div>
     <MigracaoModelosModal open={migracaoOpen} onOpenChange={setMigracaoOpen} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onConcluir={async()=>{setEstado('rascunho');setBusca('');setProtocoloId('todos');setNhbId('todos');setRevisao('todos');setMotor('todos');setMostrarHistorico(false);if(!await carregar())throw Error('Falha na atualização do catálogo.');}}/>
     <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao} registros={registros}
       protocolos={protocolos} nhbs={nhbs} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onSaved={()=>void carregar()}/>

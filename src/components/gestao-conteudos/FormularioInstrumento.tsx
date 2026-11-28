@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, ArrowUp, ArrowDown, FlaskConical, BookOpen, Save, Send, Calculator } from 'lucide-react';
+import { Plus, Trash2, ArrowUp, ArrowDown, FlaskConical, BookOpen, Save, Send } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,11 +7,11 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, criarFaixa, dominioPontuacao, normalizar, pontuarInstrumento, validarInstrumento } from '@/utils/instrumentosClinicos';
 import { definicaoFormulaEmBranco } from '@/domain/instrumentosClinicos/modeloIdadeGestacional';
-import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFormula } from '@/domain/instrumentosClinicos/modelosFormulaClinica';
+import { catalogoModelosDisponiveis } from '@/domain/instrumentosClinicos/catalogoModelos';
 import EditorFormulaNumerica from './EditorFormulaNumerica';
 import EditorClassificador from './EditorClassificador';
 import EditorTabelaReferencia from './EditorTabelaReferencia';
@@ -20,15 +20,13 @@ import EditorModeloGuiado from './EditorModeloGuiado';
 import ImagemApoioInstrumento from './ImagemApoioInstrumento';
 import {converterComplementarNativo,podeConverterComplementar,motorComplementarNativo} from '@/domain/instrumentosClinicos/modelosComplementaresNativos';
 import {imagemApoio} from '@/utils/imagemInstrumento';
-import {modelosGuiadosDisponiveis,montarModeloGuiado,nhbsGuiado,podeAtualizarGuiado,atualizarModeloGuiado} from '@/domain/instrumentosClinicos/modelosGuiados';
-import {modelosCurvaDisponiveis,montarModeloCurva} from '@/domain/instrumentosClinicos/modelosCurvaOMS';
+import {nhbsGuiado,podeAtualizarGuiado,atualizarModeloGuiado} from '@/domain/instrumentosClinicos/modelosGuiados';
 import {nhbsCurva} from '@/domain/instrumentosClinicos/curvasOMS';
-import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, atualizarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
+import {definicaoTabelaVazia, atualizarModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
 import {nhbsTabela} from '@/domain/instrumentosClinicos/tabelaReferencia';
-import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarModeloClassificador, type IdModeloClassificador } from '@/domain/instrumentosClinicos/modelosClassificador';
+import { definicaoClassificadorVazio } from '@/domain/instrumentosClinicos/modelosClassificador';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
-import { informacoesMotor } from '@/domain/instrumentosClinicos/motores';
-import { modelosDisponiveis, montarModeloInstrumento, type ModeloInstrumentoId } from '@/utils/modelosInstrumentosClinicos';
+import { CATALOGO_MOTORES, informacoesMotor } from '@/domain/instrumentosClinicos/motores';
 import { atualizarRascunho, criarRascunho, salvarEPublicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
 import type { FaixaInterpretacao, FonteCientifica, InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica, TipoFonte } from '@/types/instrumentosClinicos';
 
@@ -108,12 +106,8 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const [ocupado,setOcupado]=useState(false);
   const [buscaNHB,setBuscaNHB]=useState('');
   const { toast }=useToast();
-  const disponiveis = useMemo(() => modelosDisponiveis(registros), [registros]);
-  const modelosNumericos=useMemo(()=>modelosFormulaDisponiveis(registros),[registros]);
-  const modelosCriterios=useMemo(()=>modelosClassificadorDisponiveis(registros),[registros]);
-  const modelosTabelas=useMemo(()=>modelosTabelaDisponiveis(registros),[registros]);
-  const modelosCurvas=useMemo(()=>modelosCurvaDisponiveis(registros),[registros]);
-  const modelosGuiados=useMemo(()=>modelosGuiadosDisponiveis(registros),[registros]);
+  const modelos=useMemo(()=>catalogoModelosDisponiveis(registros),[registros]);
+  const modeloSelecionado=modelos.find(m=>m.id===dados.modeloOrigemId);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -124,7 +118,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId) || modelosCurvas.some(m=>m.id===dados.modeloOrigemId) || modelosGuiados.some(m=>m.id===dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !modeloSelecionado) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -161,73 +155,38 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6" data-instrumento-scroll>
           <div className="space-y-6 py-2">
-          {!edicao && <div className="space-y-3 rounded-lg bg-emerald-50 border border-emerald-100 p-4">
+          {!edicao && modelos.length>0 && <section className="space-y-3 rounded-lg bg-emerald-50 border border-emerald-100 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="font-semibold text-sm text-emerald-900"><BookOpen className="h-4 w-4 inline mr-2"/> Modelos de instrumentos disponíveis</p>
-                <p className="text-xs text-muted-foreground">Escolha um modelo para preencher perguntas, pontos e interpretações. Nada será gravado até você salvar.</p>
+                <p className="text-xs text-muted-foreground">Selecione um modelo para revisar. São exibidos apenas instrumentos ainda não cadastrados; nada é gravado até salvar.</p>
               </div>
-              <Badge variant="secondary">{disponiveis.length} de 8 disponíveis</Badge>
+              <Badge variant="secondary">{modelos.length} por cadastrar</Badge>
             </div>
-            {disponiveis.length > 0 ? (
-              <Select value={dados.tipoMotor==='questionario_pontuado'?(dados.modeloOrigemId??''):''} onValueChange={id=>setDados(montarModeloInstrumento(id as ModeloInstrumentoId, protocolos))}>
-                <SelectTrigger aria-label="Escolher modelo de instrumento"><SelectValue placeholder="Selecionar um modelo para revisar"/></SelectTrigger>
-                <SelectContent>
-                  {disponiveis.map(modelo=><SelectItem key={modelo.id} value={modelo.id}>
-                    {modelo.nome} · Vol. {modelo.volumes.join(', ')}{modelo.aviso ? ' · Revisão necessária' : ''}
-                  </SelectItem>)}
-                </SelectContent>
-              </Select>
-            ) : <p className="rounded-md bg-white border p-3 text-sm text-emerald-900">Todos os oito modelos já constam no catálogo, inclusive rascunhos. Você ainda pode cadastrar instrumentos novos do zero.</p>}
-            {dados.tipoMotor==='questionario_pontuado' && !dados.configuracaoGuiada && dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
-              <p className="font-semibold text-emerald-900">Modelo carregado: {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.nome ?? dados.sigla}</p>
-              <p>Confira protocolos vinculados, fontes, parâmetros e interpretações antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
-              {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso && <p className="text-amber-800 font-medium">{disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso}</p>}
+            <Select value={modeloSelecionado?.id??''} onValueChange={id=>{const modelo=modelos.find(m=>m.id===id);if(modelo)setDados(modelo.montar(protocolos));}}>
+              <SelectTrigger aria-label="Escolher modelo de instrumento"><SelectValue placeholder="Selecionar um modelo para revisar"/></SelectTrigger>
+              <SelectContent>
+                {CATALOGO_MOTORES.filter(m=>modelos.some(x=>x.motor===m.id)).map(motor=><SelectGroup key={motor.id}>
+                  <SelectLabel>{motor.titulo}</SelectLabel>
+                  {modelos.filter(m=>m.motor===motor.id).map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}{m.volumes?.length?' · Vol. '+m.volumes.join(', '):''}{m.aviso?' · Revisão necessária':''}</SelectItem>)}
+                </SelectGroup>)}
+              </SelectContent>
+            </Select>
+            {modeloSelecionado&&<div className="space-y-2 rounded-md border bg-white p-3 text-xs">
+              <p className="font-semibold">Modelo carregado: {dados.titulo}</p>
+              <p>Confira os parâmetros, critérios, protocolos e fontes antes de publicar. O modelo não substitui a revisão clínica.</p>
+              {modeloSelecionado.aviso&&<p className="text-amber-800">{modeloSelecionado.aviso}</p>}
               <Button type="button" size="sm" variant="outline" onClick={()=>setDados(criarInstrumentoVazio())}>Voltar ao cadastro em branco</Button>
             </div>}
-          </div>}
-
-          {!edicao && <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold text-sm text-blue-950 flex items-center gap-2"><Calculator className="h-4 w-4"/> Cálculos numéricos e temporais</p>
-              <Badge variant="secondary">{modelosNumericos.length} modelo(s) por cadastrar</Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">Escolha um modelo com campos, operações e fontes para revisar antes do cadastro; modelos já cadastrados desaparecem desta lista. Nenhum modelo é gravado automaticamente.</p>
-            {modelosNumericos.length>0 ?
-              <Select value={modelosNumericos.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''}
-                onValueChange={id=>setDados(montarModeloFormulaClinica(id as IdModeloFormula,protocolos))}>
-                <SelectTrigger aria-label="Escolher modelo numérico ou temporal"><SelectValue placeholder="Selecionar um modelo numérico ou temporal"/></SelectTrigger>
-                <SelectContent>
-                  {modelosNumericos.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}{m.volume?' · Vol. '+m.volume:''}</SelectItem>)}
-                </SelectContent>
-              </Select>:
-              <p className="rounded-md bg-white p-2 text-sm text-blue-900">Todos os modelos numéricos e temporais desta primeira seleção já estão cadastrados.</p>}
-            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoFormulaEmBranco())}>Nova fórmula em branco</Button>
-            {dados.tipoMotor==='formula_numerica'&&!dados.configuracaoGuiada&&dados.modeloOrigemId&&<p className="text-xs font-medium text-blue-900">Modelo selecionado: {dados.titulo}. Revise fontes, protocolos e simule antes de salvar.</p>}
-          </div>}
-          {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Classificação por critérios clínicos</p><Badge variant="secondary">{modelosCriterios.length} modelo(s) por cadastrar</Badge></div>
-            <p className="text-xs text-muted-foreground">Combine achados com condições E/OU e prioridades. Modelos são pontos de partida para revisão clínica; não são publicados automaticamente.</p>
-            {modelosCriterios.length>0?<Select value={modelosCriterios.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloClassificador(id as IdModeloClassificador,protocolos))}><SelectTrigger aria-label="Escolher modelo de critérios"><SelectValue placeholder="Selecionar modelo de classificação"/></SelectTrigger><SelectContent>{modelosCriterios.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
-            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoClassificadorVazio())}>Novo classificador em branco</Button>
-            {dados.tipoMotor==='classificador_criterios'&&!dados.configuracaoGuiada&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira critérios, fontes e simule antes de publicar.</p>}
-          </section>}
-          {!edicao&&<section className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Tabela de referência clínica</p><Badge variant="secondary">{modelosTabelas.length} modelo(s) por cadastrar</Badge></div>
-            <p className="text-xs text-muted-foreground">Consulte uma referência por contexto e valor medido. Cada linha tem suas próprias faixas e limites. Revise as fontes antes de publicar.</p>
-            {modelosTabelas.length>0?<Select value={modelosTabelas.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloTabela(id as IdModeloTabela,protocolos))}><SelectTrigger aria-label="Escolher modelo de tabela"><SelectValue placeholder="Selecionar tabela de referência"/></SelectTrigger><SelectContent>{modelosTabelas.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volume}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos iniciais já constam no catálogo.</p>}
-            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoTabelaVazia())}>Nova tabela em branco</Button>
-            {dados.tipoMotor==='tabela_referencia'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira a população, limites e fontes.</p>}
-          </section>}
-          {!edicao&&<section className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3"><div className="flex justify-between flex-wrap gap-2"><p className="font-semibold text-sm">Curvas, percentis e escores-z</p><Badge variant="secondary">{modelosCurvas.length} modelo(s) por cadastrar</Badge></div><p className="text-xs text-muted-foreground">OMS 2006 · população menor de 5 anos (PC até 2 anos incompletos). Bases oficiais congeladas, sem editar parâmetros normativos. Selecione um indicador.</p>{modelosCurvas.length>0?<Select value={modelosCurvas.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloCurva(id,protocolos))}><SelectTrigger aria-label="Escolher curva OMS"><SelectValue placeholder="Selecionar curva"/></SelectTrigger><SelectContent>{modelosCurvas.map(m=><SelectItem value={m.id} key={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos OMS iniciais estão cadastrados.</p>}</section>}
-          {!edicao&&<section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-sm">Modelos clínicos complementares</p><Badge variant="secondary">{modelosGuiados.length} por cadastrar</Badge></div>
-            <p className="text-xs text-muted-foreground">Métodos guiados dos motores existentes, com lógica científica versionada: cardiovascular, função renal, dor, Glasgow, feridas, queimaduras, puericultura, gestação e saúde mental. HEARTS/PREVENT v2 calculam localmente; revise população e fontes.</p>
-            {modelosGuiados.length>0?<Select value={modelosGuiados.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(converterComplementarNativo(montarModeloGuiado(id,protocolos)))}><SelectTrigger aria-label="Escolher modelo clínico complementar"><SelectValue placeholder="Selecionar modelo clínico complementar"/></SelectTrigger><SelectContent>{modelosGuiados.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo} · Vol. {m.volumes.join(', ')}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos complementares já constam do catálogo.</p>}
-            {dados.configuracaoGuiada&&<p className="text-xs font-medium">Modelo selecionado: {dados.titulo}. Revise as fontes, NHBs e teste casos fictícios antes de publicar.</p>}
           </section>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
+            {!edicao&&!dados.modeloOrigemId&&<div><Label>Motor de cálculo</Label><Select value={dados.tipoMotor} onValueChange={v=>{
+              if(v===dados.tipoMotor)return;
+              const base=v==='formula_numerica'?definicaoFormulaEmBranco():v==='classificador_criterios'?definicaoClassificadorVazio():v==='tabela_referencia'?definicaoTabelaVazia():criarInstrumentoVazio();
+              setDados(d=>({...base,titulo:d.titulo,sigla:d.sigla,descricao:d.descricao,instrucoes:d.instrucoes,imagemApoioUrl:d.imagemApoioUrl,protocoloIds:d.protocoloIds,fontes:d.fontes,ultimaRevisaoCientifica:d.ultimaRevisaoCientifica,proximaRevisaoCientifica:d.proximaRevisaoCientifica}));
+            }}><SelectTrigger aria-label="Motor para cadastro em branco"><SelectValue/></SelectTrigger><SelectContent>{CATALOGO_MOTORES.filter(m=>m.id!=='curva_percentil'&&m.estado==='disponivel').map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select>
+            <p className="text-xs text-muted-foreground mt-1">Alterar o motor reinicia os campos de cálculo. A identificação, os protocolos e as fontes são mantidos. Curvas normativas são disponibilizadas por modelo.</p></div>}
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
               <div><Label>Nome *</Label><Input value={dados.titulo} maxLength={180} onChange={e=>atualizar('titulo',e.target.value)} placeholder="Ex.: Questionário CAGE"/></div>
               <div><Label>Sigla</Label><Input value={dados.sigla} maxLength={35} onChange={e=>atualizar('sigla',e.target.value)} placeholder="CAGE"/></div>
@@ -235,7 +194,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             <div><Label>Finalidade / descrição *</Label><Textarea rows={2} value={dados.descricao} maxLength={1500} onChange={e=>atualizar('descricao',e.target.value)}/></div>
             <div><Label>Orientações para aplicação</Label><Textarea rows={2} value={dados.instrucoes} maxLength={2500} onChange={e=>atualizar('instrucoes',e.target.value)}/></div>
             <div className="space-y-2"><Label>Imagem de apoio (opcional)</Label><Input type="url" maxLength={2048} placeholder="https://.../imagem.png" value={dados.imagemApoioUrl??imagemApoio(dados)} onChange={e=>atualizar('imagemApoioUrl',e.target.value)}/><p className="text-xs text-muted-foreground">Use uma imagem científica autorizada em HTTPS, sem identificadores de pacientes. O link é registrado na versão; a disponibilidade e o conteúdo do endereço externo podem mudar.</p></div>
-            <Badge variant="secondary">Motor: {informacoesMotor(dados.tipoMotor)?.titulo??dados.tipoMotor}</Badge>
+            {(edicao||dados.modeloOrigemId)&&<Badge variant="secondary">Motor: {informacoesMotor(dados.tipoMotor)?.titulo??dados.tipoMotor}</Badge>}
           </section>
 
           <section className="space-y-3">
