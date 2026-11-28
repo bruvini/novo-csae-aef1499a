@@ -108,6 +108,7 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   if(d.configuracaoGuiada!==undefined || modeloGuiado(d.modeloOrigemId)){
     if(d.perguntas.length||d.faixas.length||d.configuracaoFormula!==undefined||d.configuracaoClassificador!==undefined||d.configuracaoTabela!==undefined||d.configuracaoCurva!==undefined) erros.push('Método guiado não aceita configuração de outro motor.');
     erros.push(...validarGuiado(d.configuracaoGuiada,d.modeloOrigemId,d.tipoMotor));
+    if(publicar&&d.configuracaoGuiada?.versaoEsquema===1&&['guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald'].includes(d.configuracaoGuiada.metodo))erros.push('Carregue a atualização v2 do método antes de publicar.');
     return [...new Set(erros)];
   }
   if(d.tipoMotor==='curva_percentil'){

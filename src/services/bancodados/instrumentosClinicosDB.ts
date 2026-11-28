@@ -168,3 +168,22 @@ export async function restaurarInstrumentoArquivado(id: string, uid: string, nom
     });
   });
 }
+
+/** Uma única gravação: publicar nunca deixa um rascunho parcialmente salvo. */
+export async function salvarEPublicarInstrumento(registro:InstrumentoRegistro|null,dados:InstrumentoDefinicao,uid:string,nome:string):Promise<string>{
+ checarDefinicao(dados,true);
+ const ref=registro?doc(db,'instrumentosClinicos',registro.id):dados.modeloOrigemId?doc(db,'instrumentosClinicos','modelo_'+dados.modeloOrigemId):doc(collection(db,'instrumentosClinicos'));
+ await runTransaction(db,async tx=>{
+  const snap=await tx.get(ref);
+  const publicacao={...dadosSerializaveis(dados),estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),atualizadoPorUid:uid,atualizadoPorNome:nome};
+  if(registro){
+   if(!snap.exists()||snap.data().estado!=='rascunho')throw Error('O rascunho não está mais disponível para edição. Recarregue o catálogo.');
+   if(snap.data().tipoMotor!==dados.tipoMotor||snap.data().modeloOrigemId!==dados.modeloOrigemId)throw Error('O método de origem não pode ser trocado.');
+   tx.update(ref,publicacao);
+  }else{
+   if(snap.exists())throw Error('Este modelo já foi cadastrado. Abra o registro existente.');
+   tx.set(ref,{...publicacao,serieId:ref.id,versao:1,origemVersaoId:'',criadoEm:serverTimestamp(),criadoPorUid:uid,criadoPorNome:nome});
+  }
+ });
+ return ref.id;
+}
