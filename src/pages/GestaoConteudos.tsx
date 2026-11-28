@@ -46,7 +46,7 @@ const GestaoConteudos = () => {
         <ExportarCatalogoModal open={exportarAberto} onOpenChange={setExportarAberto} />
 
         {/* Indicadores */}
-        <IndicadoresConteudo />
+        <IndicadoresConteudo onAbrirInstrumentos={()=>{const novos=new URLSearchParams(parametros);novos.set('aba','instrumentos-clinicos');definirParametros(novos);}}/>
 
         {/* Bloco Principal: Conteúdos */}
         <Card className="border-none shadow-md overflow-hidden">

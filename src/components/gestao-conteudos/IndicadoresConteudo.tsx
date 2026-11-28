@@ -10,6 +10,7 @@ import { getSinaisVitaisCount } from '@/services/bancodados/sinaisVitaisDB';
 import { getExamesCount } from '@/services/bancodados/examesDB';
 import { listarSugestoes } from '@/services/bancodados/intervencoesAutoraisDB';
 import { resumoAprovacaoOriginais } from '@/utils/sugestoesIntervencoes';
+import IndicadorInstrumentosClinicos from './IndicadorInstrumentosClinicos';
 
 interface IndicadoresData {
   totalDiagnosticos: number;
@@ -25,7 +26,7 @@ interface IndicadoresData {
   sugestoesParciais: number;
 }
 
-const IndicadoresConteudo = () => {
+const IndicadoresConteudo = ({onAbrirInstrumentos}:{onAbrirInstrumentos?:()=>void}) => {
   const [indicadores, setIndicadores] = useState<IndicadoresData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -101,7 +102,7 @@ const IndicadoresConteudo = () => {
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4 mb-6">
         {[...Array(8)].map((_, i) => (
           <Card key={i} className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -114,13 +115,14 @@ const IndicadoresConteudo = () => {
             </CardContent>
           </Card>
         ))}
+        <IndicadorInstrumentosClinicos onAbrir={onAbrirInstrumentos}/>
       </div>
     );
   }
 
   if (!indicadores) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4 mb-6">
         <Card>
           <CardContent className="p-6">
             <p className="text-center text-muted-foreground">
@@ -128,6 +130,7 @@ const IndicadoresConteudo = () => {
             </p>
           </CardContent>
         </Card>
+        <IndicadorInstrumentosClinicos onAbrir={onAbrirInstrumentos}/>
       </div>
     );
   }
@@ -192,7 +195,7 @@ const IndicadoresConteudo = () => {
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8 gap-4 mb-6">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4 mb-6">
       {cards.map((card, index) => {
         const IconComponent = card.icon;
         return (
@@ -208,6 +211,7 @@ const IndicadoresConteudo = () => {
           </Card>
         );
       })}
+      <IndicadorInstrumentosClinicos onAbrir={onAbrirInstrumentos}/>
     </div>
   );
 };
