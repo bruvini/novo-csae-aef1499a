@@ -114,3 +114,48 @@ export async function obterInstrumento(id: string): Promise<InstrumentoRegistro 
   const snap = await getDoc(doc(db, 'instrumentosClinicos', id));
   return snap.exists() ? { ...snap.data(), id: snap.id } as InstrumentoRegistro : null;
 }
+
+/** Exclusão física apenas de rascunhos; versões publicadas nunca são apagadas. */
+export async function excluirRascunhoInstrumento(id: string): Promise<void> {
+  const ref = doc(db, 'instrumentosClinicos', id);
+  await runTransaction(db, async transaction => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists()) throw new Error('O rascunho não existe mais.');
+    if (snap.data().estado !== 'rascunho') throw new Error('Somente rascunhos podem ser excluídos. Arquive versões publicadas.');
+    transaction.delete(ref);
+  });
+}
+
+/** Retira um instrumento publicado do catálogo ativo, preservando definição, autoria e versão. */
+export async function arquivarInstrumentoPublicado(id: string, uid: string, nome: string): Promise<void> {
+  if (!uid) throw new Error('Identificação do gestor ausente.');
+  const ref = doc(db, 'instrumentosClinicos', id);
+  await runTransaction(db, async transaction => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists() || snap.data().estado !== 'publicado') {
+      throw new Error('Somente uma versão publicada pode ser arquivada.');
+    }
+    transaction.update(ref, {
+      estado: 'arquivado',
+      arquivadoEm: serverTimestamp(), arquivadoPorUid: uid, arquivadoPorNome: nome,
+      atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
+    });
+  });
+}
+
+/** Reativa a mesma versão, sem modificar perguntas, fontes, escores ou data da publicação original. */
+export async function restaurarInstrumentoArquivado(id: string, uid: string, nome: string): Promise<void> {
+  if (!uid) throw new Error('Identificação do gestor ausente.');
+  const ref = doc(db, 'instrumentosClinicos', id);
+  await runTransaction(db, async transaction => {
+    const snap = await transaction.get(ref);
+    if (!snap.exists() || snap.data().estado !== 'arquivado') {
+      throw new Error('Somente uma versão arquivada pode ser restaurada.');
+    }
+    transaction.update(ref, {
+      estado: 'publicado',
+      restauradoEm: serverTimestamp(), restauradoPorUid: uid, restauradoPorNome: nome,
+      atualizadoEm: serverTimestamp(), atualizadoPorUid: uid, atualizadoPorNome: nome,
+    });
+  });
+}

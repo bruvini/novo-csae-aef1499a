@@ -619,7 +619,9 @@ service cloud.firestore {
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
-          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId'
+          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId',
+          'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
+          'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
         && (!('modeloOrigemId' in data)
           || data.modeloOrigemId in ['cage', 'fagerstrom', 'audit', 'braden', 'flacc', 'vcss', 'dermatite_incontinencia', 'ciwa_ar'])
@@ -637,12 +639,18 @@ service cloud.firestore {
         && boundedString(data.serieId, 128) && data.serieId.size() > 0
         && data.versao is int && data.versao >= 1 && data.versao <= 1000
         && boundedString(data.origemVersaoId, 128)
-        && data.estado in ['rascunho', 'publicado']
+        && data.estado in ['rascunho', 'publicado', 'arquivado']
         && data.criadoEm is timestamp && data.atualizadoEm is timestamp
         && boundedString(data.criadoPorUid, 128) && data.criadoPorUid.size() > 0
         && boundedString(data.atualizadoPorUid, 128) && data.atualizadoPorUid.size() > 0
         && boundedString(data.criadoPorNome, 180)
-        && boundedString(data.atualizadoPorNome, 180);
+        && boundedString(data.atualizadoPorNome, 180)
+        && (!('arquivadoEm' in data) || data.arquivadoEm is timestamp)
+        && (!('arquivadoPorUid' in data) || boundedString(data.arquivadoPorUid, 128))
+        && (!('arquivadoPorNome' in data) || boundedString(data.arquivadoPorNome, 180))
+        && (!('restauradoEm' in data) || data.restauradoEm is timestamp)
+        && (!('restauradoPorUid' in data) || boundedString(data.restauradoPorUid, 128))
+        && (!('restauradoPorNome' in data) || boundedString(data.restauradoPorNome, 180));
     }
 
     function validInstrumentoPublicado(data) {
@@ -678,7 +686,7 @@ service cloud.firestore {
         && request.resource.data.criadoPorUid == request.auth.uid
         && request.resource.data.atualizadoPorUid == request.auth.uid;
       allow update: if canManageContent()
-        && resource.data.estado == 'rascunho'
+        && resource.data.estado in ['rascunho', 'publicado', 'arquivado']
         && validInstrumentoClinico(request.resource.data)
         && request.resource.data.atualizadoEm == request.time
         && request.resource.data.atualizadoPorUid == request.auth.uid
@@ -689,7 +697,7 @@ service cloud.firestore {
         && request.resource.data.versao == resource.data.versao
         && request.resource.data.origemVersaoId == resource.data.origemVersaoId
         && (
-          (request.resource.data.estado == 'rascunho'
+          (resource.data.estado == 'rascunho' && request.resource.data.estado == 'rascunho'
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
@@ -697,14 +705,30 @@ service cloud.firestore {
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ]))
-          || (validInstrumentoPublicado(request.resource.data)
+          || (resource.data.estado == 'rascunho' && validInstrumentoPublicado(request.resource.data)
             && request.resource.data.publicadoEm == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'estado', 'publicadoEm', 'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ]))
+          || (resource.data.estado == 'publicado'
+            && request.resource.data.estado == 'arquivado'
+            && request.resource.data.arquivadoEm == request.time
+            && request.resource.data.arquivadoPorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
+              'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
+            ]))
+          || (resource.data.estado == 'arquivado'
+            && request.resource.data.estado == 'publicado'
+            && request.resource.data.restauradoEm == request.time
+            && request.resource.data.restauradoPorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'estado', 'restauradoEm', 'restauradoPorUid', 'restauradoPorNome',
+              'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
+            ]))
         );
-      // Não excluir dados ou sobrescrever uma versão publicada.
-      allow delete: if false;
+      // Exclusão física apenas de rascunhos; versões publicadas ficam arquivadas.
+      allow delete: if canManageContent() && resource.data.estado == 'rascunho';
     }
 
     match /{catalog}/{documentId} {

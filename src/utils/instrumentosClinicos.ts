@@ -175,3 +175,18 @@ export function filtrarInstrumentos(
 export function obterNomes(ids: string[], referencias: ReferenciaClinica[]): string[] {
   return ids.map(id => referencias.find(ref => ref.id === id)?.tituloSubconjunto ?? 'Referência não localizada');
 }
+
+/** Retorna a versão mais recente por série, respeitando estado e opção de histórico. */
+export function selecionarVersoesVisiveis(
+  registros: InstrumentoRegistro[], estado: string, mostrarHistorico: boolean,
+): InstrumentoRegistro[] {
+  const elegiveis = registros.filter(item => estado === 'arquivado' ? item.estado === 'arquivado'
+    : estado === 'todos' ? item.estado !== 'arquivado' : item.estado === estado);
+  if (mostrarHistorico) return elegiveis;
+  const porSerie = new Map<string, InstrumentoRegistro>();
+  for (const item of elegiveis) {
+    const anterior = porSerie.get(item.serieId);
+    if (!anterior || item.versao > anterior.versao) porSerie.set(item.serieId, item);
+  }
+  return [...porSerie.values()];
+}

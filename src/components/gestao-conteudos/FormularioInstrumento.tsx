@@ -70,7 +70,7 @@ function PainelTeste({ instrumento, nhbs }: { instrumento: InstrumentoDefinicao;
           {teste?.faixa ? <>
             <p className="font-semibold">{teste.faixa.titulo}</p>
             <p>{teste.faixa.significado}</p>
-            {!!teste.faixa.nhbIds.length && <p className="mt-1 text-xs text-amber-700">NHBs sugeridas (não confirmadas): {teste.faixa.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto ?? 'Não localizada').join(', ')}</p>}
+            {!!teste.faixa.nhbIds.length && <p className="mt-1 text-xs text-amber-700">NHBs sugeridas: {teste.faixa.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto ?? 'Não localizada').join(', ')}</p>}
           </> : <p className="text-muted-foreground">{teste ? 'Sem faixa correspondente. Revise as interpretações.' : 'Aguarde o preenchimento.'}</p>}
         </div>
       </div>
@@ -254,7 +254,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               <div><Label>Nome do resultado *</Label><Input maxLength={180} value={f.titulo} onChange={e=>atualizarFaixa(i,{titulo:e.target.value})}/></div>
               <div><Label>Significado e orientação interpretativa *</Label><Textarea rows={2} maxLength={1500} value={f.significado} onChange={e=>atualizarFaixa(i,{significado:e.target.value})}/></div>
               {f.sinalizacao==='atencao' && <div className="space-y-2 rounded-lg border bg-amber-50/30 p-3">
-                <Label>NHBs que podem ser sugeridas (não confirmadas automaticamente)</Label>
+                <Label>NHBs que podem ser sugeridas</Label>
                 <Input placeholder="Filtrar NHBs" value={buscaNHB} onChange={e=>setBuscaNHB(e.target.value)}/>
                 <div className="grid sm:grid-cols-2 gap-1 max-h-32 overflow-y-auto">
                   {nhbsFiltradas.map(n=><label key={n.id} className="text-xs flex items-start gap-2 cursor-pointer">

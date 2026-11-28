@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calculator, Eye, Pencil, Plus, RotateCcw, Search, Layers, FilterX, BookOpen, CalendarClock } from 'lucide-react';
+import { Calculator, Eye, Pencil, Plus, RotateCcw, Search, Layers, FilterX, BookOpen, CalendarClock, Trash2, Archive, ArchiveRestore } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -9,10 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listarReferenciasClinicas } from '@/services/bancodados/instrumentosClinicosDB';
-import { filtrarInstrumentos, obterNomes, revisarSituacao } from '@/utils/instrumentosClinicos';
+import { ehNHB, ehProtocolo, criarNovaVersao, listarInstrumentosClinicos, listarReferenciasClinicas, excluirRascunhoInstrumento, arquivarInstrumentoPublicado, restaurarInstrumentoArquivado } from '@/services/bancodados/instrumentosClinicosDB';
+import { filtrarInstrumentos, obterNomes, revisarSituacao, selecionarVersoesVisiveis } from '@/utils/instrumentosClinicos';
 import type { InstrumentoRegistro, ReferenciaClinica } from '@/types/instrumentosClinicos';
 import FormularioInstrumento from './FormularioInstrumento';
+import { CATALOGO_MOTORES } from '@/domain/instrumentosClinicos/motores';
 
 function formatarData(value: InstrumentoRegistro['atualizadoEm'] | undefined): string {
   try {
@@ -41,6 +42,7 @@ export default function InstrumentosClinicos() {
   const [visualizacao,setVisualizacao]=useState<InstrumentoRegistro | null>(null);
   const [busy,setBusy]=useState(false);
   const [abrindoNovo,setAbrindoNovo]=useState(false);
+  const [acaoPendente,setAcaoPendente]=useState<{registro:InstrumentoRegistro;tipo:'excluir'|'arquivar'|'restaurar'} | null>(null);
   const podeGerenciar=Boolean(sessionData?.ehAdmin || (sessionData?.gestorConteudos && sessionData.paginasPermitidas?.includes('GestaoConteudos')));
 
   const carregar=useCallback(async():Promise<boolean>=>{
@@ -57,15 +59,7 @@ export default function InstrumentosClinicos() {
   useEffect(()=>{ if(podeGerenciar) void carregar();else setLoading(false);},[carregar,podeGerenciar]);
   const protocolos=useMemo(()=>referencias.filter(ehProtocolo).sort((a,b)=>(a.volumeProtocolo??999)-(b.volumeProtocolo??999)||a.tituloSubconjunto.localeCompare(b.tituloSubconjunto)),[referencias]);
   const nhbs=useMemo(()=>referencias.filter(ehNHB).sort((a,b)=>a.tituloSubconjunto.localeCompare(b.tituloSubconjunto)),[referencias]);
-  const maisRecentes=useMemo(()=>{
-    if(mostrarHistorico)return registros;
-    const porSerie=new Map<string,InstrumentoRegistro>();
-    for(const item of registros){
-      const anterior=porSerie.get(item.serieId);
-      if(!anterior || item.versao>anterior.versao) porSerie.set(item.serieId,item);
-    }
-    return [...porSerie.values()];
-  },[registros,mostrarHistorico]);
+  const maisRecentes=useMemo(()=>selecionarVersoesVisiveis(registros,estado,mostrarHistorico),[registros,estado,mostrarHistorico]);
   const filtrados=useMemo(()=>filtrarInstrumentos(maisRecentes,{
     busca, protocoloId:protocoloId==='todos'?'':protocoloId, nhbId:nhbId==='todos'?'':nhbId,
     estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao,
@@ -91,6 +85,24 @@ export default function InstrumentosClinicos() {
       toast({title:'Falha ao criar versão',description:e instanceof Error?e.message:'Erro inesperado.',variant:'destructive'});
     } finally {setBusy(false);}
   }
+  async function confirmarAcao() {
+    if (!acaoPendente || busy) return;
+    const {registro,tipo}=acaoPendente;
+    setBusy(true);
+    try {
+      if(tipo==='excluir') await excluirRascunhoInstrumento(registro.id);
+      else if(tipo==='arquivar') await arquivarInstrumentoPublicado(registro.id,sessionData?.uid??'',sessionData?.nomeCompleto??'');
+      else await restaurarInstrumentoArquivado(registro.id,sessionData?.uid??'',sessionData?.nomeCompleto??'');
+      const atualizou=await carregar();
+      if(atualizou) {
+        setAcaoPendente(null);
+        toast({title:tipo==='excluir'?'Rascunho excluído':tipo==='arquivar'?'Versão arquivada':'Versão restaurada',
+          description:tipo==='excluir'?'O cadastro em rascunho foi excluído.':tipo==='arquivar'?'A versão saiu do catálogo ativo, mas os dados foram preservados.':'A versão voltou ao catálogo publicado.'});
+      }
+    } catch(e) {
+      toast({title:'Operação não realizada',description:e instanceof Error?e.message:'Não foi possível modificar o instrumento.',variant:'destructive'});
+    } finally { setBusy(false); }
+  }
   if(!podeGerenciar) return <div className="p-4 text-sm text-red-700">Acesso restrito à Gestão de Conteúdos.</div>;
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,34 +112,47 @@ export default function InstrumentosClinicos() {
       </div>
       <Button disabled={abrindoNovo} onClick={()=>void abrirNovo()}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
     </div>
-    <div className="rounded-xl border bg-slate-50/50 p-3 space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-        <div className="relative lg:col-span-2">
+    <div className="rounded-xl border bg-slate-50/50 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-[2_1_195px] min-w-[175px]">
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3"/>
-          <Input className="pl-9" aria-label="Pesquisar instrumentos" placeholder="Buscar nome, sigla ou descrição" value={busca} onChange={e=>setBusca(e.target.value)}/>
+          <Input className="pl-9 w-full" aria-label="Pesquisar instrumentos" placeholder="Buscar nome ou sigla" value={busca} onChange={e=>setBusca(e.target.value)}/>
         </div>
-        <Select value={protocoloId} onValueChange={setProtocoloId}>
-          <SelectTrigger aria-label="Filtrar por protocolo"><SelectValue placeholder="Protocolo"/></SelectTrigger>
-          <SelectContent><SelectItem value="todos">Todos os protocolos</SelectItem>{protocolos.map(p=><SelectItem key={p.id} value={p.id}>{p.tituloSubconjunto}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={nhbId} onValueChange={setNhbId}>
-          <SelectTrigger aria-label="Filtrar por NHB"><SelectValue placeholder="NHB"/></SelectTrigger>
-          <SelectContent><SelectItem value="todos">Todas as NHBs</SelectItem>{nhbs.map(n=><SelectItem key={n.id} value={n.id}>{n.tituloSubconjunto}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={estado} onValueChange={setEstado}>
-          <SelectTrigger aria-label="Filtrar por situação"><SelectValue placeholder="Situação"/></SelectTrigger>
-          <SelectContent><SelectItem value="todos">Todas as situações</SelectItem><SelectItem value="rascunho">Rascunhos</SelectItem><SelectItem value="publicado">Publicados</SelectItem></SelectContent>
-        </Select>
-      </div>
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-[1_1_125px] min-w-[122px]">
+          <Select value={protocoloId} onValueChange={setProtocoloId}>
+            <SelectTrigger className="w-full" aria-label="Filtrar por protocolo"><SelectValue placeholder="Protocolo"/></SelectTrigger>
+            <SelectContent><SelectItem value="todos">Todos os protocolos</SelectItem>{protocolos.map(p=><SelectItem key={p.id} value={p.id}>{p.tituloSubconjunto}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="flex-[1_1_125px] min-w-[122px]">
+          <Select value={nhbId} onValueChange={setNhbId}>
+            <SelectTrigger className="w-full" aria-label="Filtrar por NHB"><SelectValue placeholder="NHB"/></SelectTrigger>
+            <SelectContent><SelectItem value="todos">Todas as NHBs</SelectItem>{nhbs.map(n=><SelectItem key={n.id} value={n.id}>{n.tituloSubconjunto}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="flex-[1_1_125px] min-w-[122px]">
+          <Select value={estado} onValueChange={setEstado}>
+            <SelectTrigger className="w-full" aria-label="Filtrar por situação"><SelectValue placeholder="Situação"/></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todas as situações ativas</SelectItem>
+              <SelectItem value="rascunho">Rascunhos</SelectItem>
+              <SelectItem value="publicado">Publicados</SelectItem>
+              <SelectItem value="arquivado">Arquivados</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex-[1_1_155px] min-w-[150px]">
           <Select value={revisao} onValueChange={setRevisao}>
-            <SelectTrigger className="w-[215px]" aria-label="Filtrar revisão científica"><SelectValue/></SelectTrigger>
+            <SelectTrigger className="w-full" aria-label="Filtrar revisão científica"><SelectValue/></SelectTrigger>
             <SelectContent><SelectItem value="todos">Todas as revisões</SelectItem><SelectItem value="em_dia">Revisão em dia</SelectItem><SelectItem value="pendente">Revisão prevista vencida</SelectItem><SelectItem value="sem_prazo">Sem prazo de revisão</SelectItem></SelectContent>
           </Select>
-          <label className="flex items-center gap-2 text-sm cursor-pointer"><Checkbox checked={mostrarHistorico} onCheckedChange={v=>setMostrarHistorico(!!v)}/> Mostrar versões anteriores</label>
         </div>
-        <Button variant="ghost" size="sm" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMostrarHistorico(false);}}><FilterX className="w-4 h-4 mr-1"/> Limpar filtros</Button>
+        <label className="flex h-10 items-center gap-2 px-1 text-sm whitespace-nowrap cursor-pointer shrink-0">
+          <Checkbox checked={mostrarHistorico} onCheckedChange={v=>setMostrarHistorico(!!v)}/> Versões anteriores
+        </label>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMostrarHistorico(false);}}>
+          <FilterX className="w-4 h-4 mr-1"/> Limpar filtros
+        </Button>
       </div>
     </div>
     {loading ? <div className="space-y-3 animate-pulse">{[1,2,3].map(n=><div key={n} className="h-14 bg-slate-100 rounded-lg"/>)}</div> :
@@ -152,20 +177,58 @@ export default function InstrumentosClinicos() {
             </TableCell>
             <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
             <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set(r.faixas.flatMap(f=>f.nhbIds))],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
-            <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':'Rascunho'}</Badge></TableCell>
+            <TableCell><Badge variant={r.estado==='publicado'?'default':'secondary'}>{r.estado==='publicado'?'Publicado':r.estado==='arquivado'?'Arquivado':'Rascunho'}</Badge></TableCell>
             <TableCell><div className="text-sm">v{r.versao}</div><div className="text-xs text-muted-foreground whitespace-nowrap">{formatarData(r.atualizadoEm)}</div></TableCell>
             <TableCell className="min-w-[142px]"><span className={revisarSituacao(r.proximaRevisaoCientifica)==='pendente'?'text-amber-700 text-xs':'text-xs text-muted-foreground'}>{situacaoRevisao(r.proximaRevisaoCientifica)}</span></TableCell>
             <TableCell><div className="flex justify-end gap-1">
               <Button size="sm" variant="outline" onClick={()=>setVisualizacao(r)} title="Visualizar"><Eye className="w-4 h-4"/></Button>
               {r.estado==='rascunho' ? <Button size="sm" variant="outline" onClick={()=>abrirEdicao(r)} title="Editar rascunho"><Pencil className="w-4 h-4"/></Button>
-              : <Button size="sm" variant="outline" disabled={busy || registros.some(other=>other.serieId===r.serieId && other.versao>r.versao)} onClick={()=>void gerarVersao(r)} title="Criar nova versão"><RotateCcw className="w-4 h-4"/></Button>}
+              : r.estado==='publicado' ? <Button size="sm" variant="outline" disabled={busy || registros.some(other=>other.serieId===r.serieId && other.versao>r.versao)} onClick={()=>void gerarVersao(r)} title="Criar nova versão"><RotateCcw className="w-4 h-4"/></Button> : null}
+              {r.estado==='arquivado' ?
+                <Button size="sm" variant="outline" disabled={busy} onClick={()=>setAcaoPendente({registro:r,tipo:'restaurar'})} title="Restaurar versão arquivada"><ArchiveRestore className="w-4 h-4"/></Button> :
+                <Button size="sm" variant="outline" disabled={busy} className="text-red-700 hover:text-red-800" onClick={()=>setAcaoPendente({registro:r,tipo:r.estado==='rascunho'?'excluir':'arquivar'})} title={r.estado==='rascunho'?'Excluir rascunho':'Retirar versão publicada do catálogo (arquivar)'}>
+                  {r.estado==='rascunho'?<Trash2 className="w-4 h-4"/>:<Archive className="w-4 h-4"/>}
+                </Button>}
             </div></TableCell>
           </TableRow>)}</TableBody>
         </Table>
       </div>}
     </>}
+    <div className="rounded-lg border bg-white px-4 py-3">
+      <h4 className="text-sm font-semibold mb-1">Próximos motores de cálculo</h4>
+      <p className="text-xs text-muted-foreground mb-2">A estrutura técnica já está planejada. O cadastro só será habilitado após validação dos respectivos cálculos e critérios clínicos.</p>
+      <div className="flex flex-wrap gap-2">
+        {CATALOGO_MOTORES.filter(m=>m.estado==='planejado').map(m=>(
+          <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo} · em preparação</span>
+        ))}
+      </div>
+    </div>
     <FormularioInstrumento open={formOpen} onOpenChange={setFormOpen} edicao={edicao} registros={registros}
       protocolos={protocolos} nhbs={nhbs} uid={sessionData?.uid??''} nome={sessionData?.nomeCompleto??''} onSaved={()=>void carregar()}/>
+    <Dialog open={!!acaoPendente} onOpenChange={v=>{if(!v&&!busy)setAcaoPendente(null);}}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{acaoPendente?.tipo==='excluir'?'Excluir rascunho':acaoPendente?.tipo==='arquivar'?'Arquivar versão publicada':'Restaurar versão arquivada'}</DialogTitle>
+          <DialogDescription>
+            {acaoPendente?.tipo==='excluir'
+              ? 'A exclusão do rascunho é definitiva. A ação não altera outros instrumentos.'
+              : acaoPendente?.tipo==='arquivar'
+                ? 'A versão deixará de aparecer no catálogo ativo. Sua definição, histórico e vínculos serão preservados e ela poderá ser restaurada.'
+                : 'A versão voltará ao catálogo de instrumentos publicados sem alterar suas perguntas, pontos ou referências.'}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="rounded-md border bg-slate-50 p-3 text-sm">
+          <p className="font-semibold">{acaoPendente?.registro.titulo}</p>
+          <p className="text-muted-foreground">Versão {acaoPendente?.registro.versao}</p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy} onClick={()=>setAcaoPendente(null)}>Cancelar</Button>
+          <Button variant={acaoPendente?.tipo==='restaurar'?'default':'destructive'} disabled={busy} onClick={()=>void confirmarAcao()}>
+            {busy?'Processando...':acaoPendente?.tipo==='excluir'?'Excluir rascunho':acaoPendente?.tipo==='arquivar'?'Arquivar':'Restaurar'}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={!!visualizacao} onOpenChange={v=>!v&&setVisualizacao(null)}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{visualizacao?.titulo}</DialogTitle><DialogDescription>Consulta administrativa da definição e versão do instrumento.</DialogDescription></DialogHeader>
