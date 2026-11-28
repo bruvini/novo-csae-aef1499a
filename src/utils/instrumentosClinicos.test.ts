@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { criarInstrumentoVazio, filtrarInstrumentos, modeloCAGE, pontuarInstrumento, validarInstrumento } from './instrumentosClinicos';
+import { criarInstrumentoVazio, filtrarInstrumentos, modeloCAGE, pontuarInstrumento, validarInstrumento, selecionarVersoesVisiveis } from './instrumentosClinicos';
 
 test('modelo CAGE tem quatro perguntas completas, 0 a 4 pontos e interpretação por faixa', () => {
   const cage = modeloCAGE(); cage.protocoloIds = ['protocolo-1'];
@@ -43,4 +43,18 @@ test('busca textual ignora acentos e filtros combinam protocolo, NHB e situaçã
   } as Parameters<typeof filtrarInstrumentos>[0][number];
   assert.equal(filtrarInstrumentos([mock], {busca:'questionario',protocoloId:'volume1',nhbId:'nhb1',estado:'rascunho',revisao:''}).length,1);
   assert.equal(filtrarInstrumentos([mock], {busca:'inexistente',protocoloId:'',nhbId:'',estado:'',revisao:''}).length,0);
+});
+
+test('versões arquivadas ficam fora da lista ativa, mas podem ser localizadas e restauradas', () => {
+  const base = modeloCAGE();
+  const dados = [
+    { ...base, id:'a1', serieId:'a', versao:1, estado:'publicado' as const },
+    { ...base, id:'a2', serieId:'a', versao:2, estado:'arquivado' as const },
+    { ...base, id:'b1', serieId:'b', versao:1, estado:'rascunho' as const },
+    { ...base, id:'c1', serieId:'c', versao:1, estado:'arquivado' as const },
+  ] as Parameters<typeof selecionarVersoesVisiveis>[0];
+  assert.deepEqual(selecionarVersoesVisiveis(dados,'todos',false).map(x=>x.id).sort(),['a1','b1']);
+  assert.deepEqual(selecionarVersoesVisiveis(dados,'arquivado',false).map(x=>x.id).sort(),['a2','c1']);
+  assert.deepEqual(selecionarVersoesVisiveis(dados,'publicado',false).map(x=>x.id),['a1']);
+  assert.deepEqual(selecionarVersoesVisiveis(dados,'todos',true).map(x=>x.id),['a1','b1']);
 });

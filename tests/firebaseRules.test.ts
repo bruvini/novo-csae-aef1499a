@@ -113,6 +113,27 @@ test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera,
   await assertSucceeds(updateDoc(cadastro, { estado: 'publicado', publicadoEm: serverTimestamp(), atualizadoEm: serverTimestamp() }));
   await assertFails(updateDoc(cadastro, { titulo: 'Publicação adulterada', atualizadoEm: serverTimestamp() }));
   await assertFails(deleteDoc(cadastro));
+  await assertFails(updateDoc(doc(enfermeiro, 'instrumentosClinicos', 'cage'), {
+    estado: 'arquivado', arquivadoEm: serverTimestamp(),
+    arquivadoPorUid: 'enfermeiro-instrumentos', arquivadoPorNome: 'Não autorizado',
+    atualizadoEm: serverTimestamp(), atualizadoPorUid: 'enfermeiro-instrumentos',
+  }));
+  await assertFails(updateDoc(cadastro, { estado: 'arquivado', descricao: 'Alteração indevida',
+    arquivadoEm: serverTimestamp(), arquivadoPorUid: 'gestor-instrumentos', arquivadoPorNome: 'Gestora',
+    atualizadoEm: serverTimestamp(), atualizadoPorUid: 'gestor-instrumentos' }));
+  await assertSucceeds(updateDoc(cadastro, {
+    estado: 'arquivado', arquivadoEm: serverTimestamp(),
+    arquivadoPorUid: 'gestor-instrumentos', arquivadoPorNome: 'Gestora',
+    atualizadoEm: serverTimestamp(), atualizadoPorUid: 'gestor-instrumentos',
+  }));
+  await assertFails(deleteDoc(cadastro));
+  await assertFails(updateDoc(cadastro, { descricao: 'Não pode editar arquivo', atualizadoEm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(cadastro, {
+    estado: 'publicado', restauradoEm: serverTimestamp(),
+    restauradoPorUid: 'gestor-instrumentos', restauradoPorNome: 'Gestora',
+    atualizadoEm: serverTimestamp(), atualizadoPorUid: 'gestor-instrumentos',
+  }));
+  await assertFails(deleteDoc(cadastro));
   await assertSucceeds(setDoc(doc(gestor, 'instrumentosClinicos', 'cage_v2'), {
     ...base, versao: 2, origemVersaoId: 'cage', estado: 'rascunho',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),
@@ -124,6 +145,9 @@ test('instrumentos clínicos: gestor cadastra e publica, enfermeiro não altera,
   }));
   await assertFails(updateDoc(modelo, { modeloOrigemId: 'audit', atualizadoEm: serverTimestamp() }));
   await assertSucceeds(updateDoc(modelo, { titulo: 'CAGE revisado', atualizadoEm: serverTimestamp() }));
+  await assertFails(deleteDoc(doc(enfermeiro, 'instrumentosClinicos', 'modelo_cage')));
+  await assertSucceeds(deleteDoc(modelo)); // Rascunhos podem ser removidos definitivamente.
+
   await assertFails(setDoc(doc(gestor, 'instrumentosClinicos', 'modelo_desconhecido'), {
     ...base, modeloOrigemId: 'instrumento_inexistente', serieId: 'modelo_desconhecido',
     criadoEm: serverTimestamp(), atualizadoEm: serverTimestamp(),

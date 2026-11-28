@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type TipoInstrumentoClinico = 'questionario_pontuado';
-export type StatusInstrumento = 'rascunho' | 'publicado';
+export type StatusInstrumento = 'rascunho' | 'publicado' | 'arquivado';
 export type TipoFonte = 'protocolo' | 'diretriz' | 'associacao' | 'artigo' | 'site_institucional' | 'outro';
 export type SinalizacaoFaixa = 'sem_alerta' | 'atencao';
 
@@ -55,6 +55,13 @@ export interface InstrumentoRegistro extends InstrumentoDefinicao {
   criadoEm: Timestamp;
   atualizadoEm: Timestamp;
   publicadoEm?: Timestamp;
+  /** Retirada reversível de uma versão publicada, sem apagar seu conteúdo científico. */
+  arquivadoEm?: Timestamp;
+  arquivadoPorUid?: string;
+  arquivadoPorNome?: string;
+  restauradoEm?: Timestamp;
+  restauradoPorUid?: string;
+  restauradoPorNome?: string;
   criadoPorUid: string;
   criadoPorNome: string;
   atualizadoPorUid: string;
