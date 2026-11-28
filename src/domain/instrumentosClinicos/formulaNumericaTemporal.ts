@@ -1,4 +1,4 @@
-import type { ConfiguracaoFormulaClinica, TermoFormula, FaixaReferenciaFormula } from './motores';
+import type { ConfiguracaoFormulaClinica, TermoFormula, FaixaReferenciaFormula, CondicaoOpcoesFormula } from './motores';
 
 type Saida = ConfiguracaoFormulaClinica['saidas'][number];
 type TipoValor = 'numero' | 'data';
@@ -37,7 +37,7 @@ function referenciaValida(chave: string, config: ConfiguracaoFormulaClinica, tip
 }
 /** Verificação estrita de AST antes de salvar ou publicar; limites contra recursão e estruturas não autorizadas. */
 function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica, profundidade=0): {tipo:TipoValor;erros:string[]} {
-  if(!expr || typeof expr!=='object' || profundidade>4) return {tipo:'numero',erros:['Expressão excede a complexidade permitida.']};
+  if(!expr || typeof expr!=='object' || profundidade>7) return {tipo:'numero',erros:['Expressão excede a complexidade permitida.']};
   const erros:string[]=[];
   if(expr.tipo==='constante') {
     if(!Number.isFinite(expr.valor) || Math.abs(expr.valor)>1_000_000) erros.push('Constante numérica inválida.');
@@ -57,6 +57,28 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
     const antes=(a:typeof expr.faixas[number],b:typeof expr.faixas[number])=>a.maximo!==undefined&&b.minimo!==undefined&&(a.maximo<b.minimo||a.maximo===b.minimo&&!(a.incluiMaximo===true&&b.incluiMinimo!==false));
     for(const f of expr.faixas){if(!Number.isFinite(f.valor)||Math.abs(f.valor)>1e6||f.minimo!==undefined&&!Number.isFinite(f.minimo)||f.maximo!==undefined&&!Number.isFinite(f.maximo)||f.minimo!==undefined&&f.maximo!==undefined&&(f.minimo>f.maximo||f.minimo===f.maximo&&!(f.incluiMinimo!==false&&f.incluiMaximo===true)))erros.push('Faixa da tabela numérica inválida.');}
     for(let i=0;i<expr.faixas.length;i++)for(let j=i+1;j<expr.faixas.length;j++)if(!antes(expr.faixas[i],expr.faixas[j])&&!antes(expr.faixas[j],expr.faixas[i]))erros.push('Faixas da tabela numérica sobrepostas.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='tabela_multidimensional'){
+    if(!Array.isArray(expr.eixos)||expr.eixos.length<1||expr.eixos.length>8||!Array.isArray(expr.valores))return {tipo:'numero',erros:['Matriz de referência inválida.']};
+    let tamanho=1;
+    for(const eixo of expr.eixos){
+      if(eixo.tipo==='opcao'){
+        const campo=config.entradas.find(e=>e.chave===eixo.campo&&e.tipo==='opcao');
+        if(!campo||!Array.isArray(eixo.opcoes)||!eixo.opcoes.length||new Set(eixo.opcoes).size!==eixo.opcoes.length||eixo.opcoes.some(o=>!campo.opcoes?.some(c=>c.valor===o)))return {tipo:'numero',erros:['Eixo categórico inválido.']};
+        tamanho*=eixo.opcoes.length;
+      }else if(eixo.tipo==='numero'){
+        if(!Array.isArray(eixo.limites)||eixo.limites.length>40||eixo.limites.some((v,i)=>!Number.isFinite(v)||i>0&&v<=eixo.limites[i-1])||eixo.decrescente!==undefined&&typeof eixo.decrescente!=='boolean')return {tipo:'numero',erros:['Limites da matriz devem ser crescentes.']};
+        const v=validarExpressao(eixo.entrada,config,profundidade+1);erros.push(...v.erros);if(v.tipo!=='numero')erros.push('Eixo exige número.');
+        tamanho*=eixo.limites.length+1;
+      }else return {tipo:'numero',erros:['Tipo de eixo inválido.']};
+    }
+    if(tamanho>10000||expr.valores.length!==tamanho||expr.valores.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6))erros.push('Número de células ou valores da matriz inválidos.');
+    return {tipo:'numero',erros};
+  }
+  if(expr.tipo==='regressao_logistica'){
+    if(!Array.isArray(expr.termos)||!expr.termos.length||expr.termos.length>30)return {tipo:'numero',erros:['Regressão exige 1 a 30 termos.']};
+    for(const t of expr.termos){if(!t.titulo?.trim()||t.titulo.length>180)erros.push('Identifique o termo da regressão.');for(const x of [t.valor,t.coeficiente]){const v=validarExpressao(x,config,profundidade+1);erros.push(...v.erros);if(v.tipo!=='numero')erros.push('Regressão exige números.');}}
     return {tipo:'numero',erros};
   }
   if(expr.tipo==='valor_saida') {
@@ -132,6 +154,14 @@ export function formatarNumeroClinico(valor:number,casas=2):string {
   return new Intl.NumberFormat('pt-BR',{minimumFractionDigits:casas,maximumFractionDigits:casas}).format(valor);
 }
 
+export function condicaoOpcoesAtendida(c:CondicaoOpcoesFormula|undefined,opcoes:Record<string,string>):boolean{
+ return !c||[c,...(c.tambem??[])].every(k=>k.valores.includes(opcoes[k.campo]));
+}
+function validarCondicaoOpcoes(c:CondicaoOpcoesFormula,entradas:ConfiguracaoFormulaClinica['entradas']):boolean{
+ if(!c||c.tambem!==undefined&&(!Array.isArray(c.tambem)||c.tambem.length>11))return false;
+ const ks=[c,...(c.tambem??[])];
+ return new Set(ks.map(k=>k.campo)).size===ks.length&&ks.every(k=>{const e=entradas.find(e=>e.chave===k.campo&&e.tipo==='opcao');return !!e&&Array.isArray(k.valores)&&k.valores.length>0&&new Set(k.valores).size===k.valores.length&&k.valores.every(v=>e.opcoes?.some(o=>o.valor===v));});
+}
 export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undefined, modelo=''): string[] {
   if(!c || c.versaoEsquema!==1) return ['Informe uma configuração de fórmula na versão 1.'];
   const erros:string[]=[];
@@ -164,7 +194,9 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
     chaves.add(campo.chave);
     if(!campo.titulo?.trim() || campo.titulo.length>180) erros.push('Informe um título de até 180 caracteres em cada entrada, parâmetro e saída.');
   }
-  for(const entrada of c.entradas) {
+  if(c.avisosCondicionais!==undefined&&(!Array.isArray(c.avisosCondicionais)||c.avisosCondicionais.length>12||c.avisosCondicionais.some(a=>!a.mensagem?.trim()||a.mensagem.length>500||!validarCondicaoOpcoes(a.quando,c.entradas))))erros.push('Avisos condicionais inválidos.');
+  for(const [i,entrada] of c.entradas.entries()) {
+    if(entrada.quando!==undefined&&!validarCondicaoOpcoes(entrada.quando,c.entradas.slice(0,i)))erros.push('Condição de entrada deve usar alternativas anteriores.');
     if(!['data','numero','inteiro','opcao'].includes(entrada.tipo)) erros.push('Formato de entrada não permitido.');
     if(entrada.tipo==='opcao'&&(!Array.isArray(entrada.opcoes)||entrada.opcoes.length<2||entrada.opcoes.length>20||new Set(entrada.opcoes.map(o=>o.valor)).size!==entrada.opcoes.length||entrada.opcoes.some(o=>!CHAVE.test(o.valor)||!o.titulo?.trim())))erros.push('Alternativas inválidas ou duplicadas.');
     if(!entrada.obrigatorio) erros.push('As entradas de fórmula precisam ser obrigatórias nesta versão.');
@@ -182,6 +214,7 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
       if(saida.quando.tambem!==undefined&&(!Array.isArray(saida.quando.tambem)||saida.quando.tambem.length>11))erros.push('Condições de saída inválidas.');
       else {const condicoes=[saida.quando,...(saida.quando.tambem??[])];if(new Set(condicoes.map(k=>k.campo)).size!==condicoes.length)erros.push('Condição de saída duplicada.');for(const k of condicoes){const campo=c.entradas.find(e=>e.chave===k.campo&&e.tipo==='opcao');if(!campo||!Array.isArray(k.valores)||!k.valores.length||new Set(k.valores).size!==k.valores.length||k.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v)))erros.push('Condição de saída inválida.');}}
     }
+    if(saida.quandoMinimo!==undefined&&(!Number.isFinite(saida.quandoMinimo.valor)||!c.saidas.slice(0,indice).some(s=>s.chave===saida.quandoMinimo?.chave&&s.formato==='numero')))erros.push('Condição numérica deve referenciar resultado anterior.');
     if(saida.mensagemNaoAplicavel!==undefined&&(!saida.mensagemNaoAplicavel.trim()||saida.mensagemNaoAplicavel.length>500))erros.push('Mensagem de saída não aplicável inválida.');
     if(!['numero','semanas_dias','data'].includes(saida.formato)) erros.push('Formato de saída não reconhecido.');
     const aval=validarExpressao(saida.expressao,{...c,saidas:c.saidas.slice(0,indice).filter(s=>!s.quando||JSON.stringify(s.quando)===JSON.stringify(saida.quando))});
@@ -241,12 +274,25 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
   return [...new Set(erros)];
 }
 function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:Map<string,number>,opcoes:Record<string,string>,profundidade=0):Valor {
-  if(profundidade>4) throw new Error('Fórmula excedeu o limite de operações.');
+  if(profundidade>7) throw new Error('Fórmula excedeu o limite de operações.');
   if(expr.tipo==='constante') return {tipo:'numero',valor:expr.valor};
   if(expr.tipo==='entrada_numerica'||expr.tipo==='valor_saida') {const v=inputs[expr.chave];if(!v)throw Error('Valor de entrada ou saída indisponível.');return v;}
   if(expr.tipo==='parametro_numerico') return {tipo:'numero',valor:params.get(expr.chave)!};
   if(expr.tipo==='valor_opcao') {const v=expr.valores.find(v=>v.opcao===opcoes[expr.chave]);if(!v||v.valor===null)throw Error('Alternativa não testável: resultado numérico indisponível.');return {tipo:'numero',valor:v.valor};}
   if(expr.tipo==='tabela_numerica'){const v=calcularExpressao(expr.entrada,inputs,params,opcoes,profundidade+1).valor;const f=expr.faixas.find(f=>(f.minimo===undefined||v>f.minimo||v===f.minimo&&f.incluiMinimo!==false)&&(f.maximo===undefined||v<f.maximo||v===f.maximo&&f.incluiMaximo===true));if(!f)throw Error('Sem correspondência na tabela numérica.');return {tipo:'numero',valor:f.valor};}
+  if(expr.tipo==='tabela_multidimensional'){
+    let i=0;
+    for(const e of expr.eixos){
+      if(e.tipo==='opcao'){const k=e.opcoes.indexOf(opcoes[e.campo]);if(k<0)throw Error('Alternativa sem célula de referência.');i=i*e.opcoes.length+k;}
+      else{const v=calcularExpressao(e.entrada,inputs,params,opcoes,profundidade+1).valor;const k=e.limites.filter(l=>v>=l).length;i=i*(e.limites.length+1)+(e.decrescente?e.limites.length-k:k);}
+    }
+    return {tipo:'numero',valor:expr.valores[i]};
+  }
+  if(expr.tipo==='regressao_logistica'){
+    const z=expr.termos.reduce((s,t)=>s+calcularExpressao(t.valor,inputs,params,opcoes,profundidade+1).valor*calcularExpressao(t.coeficiente,inputs,params,opcoes,profundidade+1).valor,0);
+    if(!Number.isFinite(z))throw Error('Regressão fora dos limites numéricos.');
+    return {tipo:'numero',valor:100/(1+Math.exp(-z))};
+  }
   if(expr.tipo==='diferenca_dias') return {tipo:'numero',valor:(inputs[expr.fim].valor-inputs[expr.inicio].valor)/MS_DIA};
   if(expr.tipo==='adicionar_dias') {
     const dias=calcularExpressao(expr.dias,inputs,params,opcoes,profundidade+1);
@@ -274,6 +320,7 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
   const entradas:Record<string,Valor>=Object.create(null);
   const opcoes:Record<string,string>=Object.create(null);
   for(const campo of c.entradas) {
+    if(!condicaoOpcoesAtendida(campo.quando,opcoes))continue;
     const texto=respostas[campo.chave]?.trim()??'';
     if(!texto)return {ok:false,erros:[`Preencha ${campo.titulo}.`]};
     if(campo.tipo==='opcao') {
@@ -298,13 +345,14 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
     if(restricao.tipo==='implica'&&comparar(restricao.se)&&!comparar(restricao.exigir))return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='opcao_igual'&&opcoes[restricao.campo]!==restricao.valor)return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='data_ordenada' && entradas[restricao.inicio].valor>entradas[restricao.fim].valor) return {ok:false,erros:[restricao.mensagem]};
-    if(restricao.tipo==='numero_maior_igual' && entradas[restricao.maior].valor<entradas[restricao.menor].valor) return {ok:false,erros:[restricao.mensagem]};
+    if(restricao.tipo==='numero_maior_igual' && entradas[restricao.maior]&&entradas[restricao.menor]&&entradas[restricao.maior].valor<entradas[restricao.menor].valor) return {ok:false,erros:[restricao.mensagem]};
   }
   const parametros=new Map(c.parametros.map(p=>[p.chave,p.valor]));
   try {
-    const aplicavel=(s:Saida)=>!s.quando||[s.quando,...(s.quando.tambem??[])].every(k=>k.valores.includes(opcoes[k.campo]));
-    const avisos=c.saidas.filter(s=>!aplicavel(s)&&s.mensagemNaoAplicavel).map(s=>s.mensagemNaoAplicavel!);
-    const resultados:Resposta[]=c.saidas.filter(aplicavel).map(s=>{
+    const aplicavel=(s:Saida)=>condicaoOpcoesAtendida(s.quando,opcoes)&&(!s.quandoMinimo||(entradas[s.quandoMinimo.chave]?.valor??-Infinity)>=s.quandoMinimo.valor);
+    const avisos=(c.avisosCondicionais??[]).filter(a=>condicaoOpcoesAtendida(a.quando,opcoes)).map(a=>a.mensagem);
+    const resultados:Resposta[]=c.saidas.flatMap(s=>{
+      if(!aplicavel(s)){if(s.mensagemNaoAplicavel)avisos.push(s.mensagemNaoAplicavel);return [];}
       const v=calcularExpressao(s.expressao,entradas,parametros,opcoes);
       if(s.formato==='numero')entradas[s.chave]=v;
       if(s.formato==='semanas_dias' && (!Number.isInteger(v.valor) || v.valor<0)) throw new Error('A idade gestacional não pode ser negativa.');
