@@ -102,7 +102,7 @@ export function executarMotorAvancado(config:unknown,respostas:Record<string,unk
     if(!linha)return falha('sem_classificacao','Não existe linha exata para a idade e o sexo; não interpolar.');
     const escoreZ=calcularLmsCentral(medida,linha.l,linha.m,linha.s);
     if(escoreZ===null)return falha('sem_classificacao','Resultado fora do domínio LMS central validado (−3 a +3); requer método específico e avaliação clínica.');
-    return {estado:'calculado',escoreZ,percentil:percentilNormal(escoreZ),referencia:c.referencia};
+    return {estado:'calculado',escoreZ,percentil:percentilNormal(escoreZ),referencia:{titulo:c.referencia.titulo,versao:c.referencia.versao,url:c.referencia.url}};
   }
   const valores:Record<string,Resposta>=Object.create(null);
   for(const e of c.entradas){
