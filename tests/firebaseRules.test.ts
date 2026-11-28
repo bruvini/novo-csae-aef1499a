@@ -25,6 +25,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
+import { montarModeloFormulaClinica } from '../src/domain/instrumentosClinicos/modelosFormulaClinica';
 
 const projectId = 'demo-csaefloripa';
 let environment: RulesTestEnvironment;
@@ -203,6 +204,28 @@ test('motor numérico temporal: grava DUM, publica, protege versões e recusa al
   await assertSucceeds(updateDoc(registro,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
   await assertFails(updateDoc(registro,{descricao:'Alteração depois da publicação',atualizadoEm:serverTimestamp()}));
   await assertFails(deleteDoc(registro));
+});
+test('modelos numéricos USG e comparação: gestor salva e publica, permissões legadas preservadas', async()=>{
+  await seedProfile('gestor-usg','Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+  await seedProfile('enfermeiro-usg','Liberado',{paginasPermitidas:['ProcessoEnfermagem']});
+  const gestor=environment.authenticatedContext('gestor-usg').firestore();
+  const enfermeiro=environment.authenticatedContext('enfermeiro-usg').firestore();
+  const protocolos=[{id:'vol3',tituloSubconjunto:'Protocolo 3',tipoSubconjunto:'Protocolo',volumeProtocolo:3}];
+  for(const modelo of ['ig_usg','ig_comparar'] as const){
+    const data=montarModeloFormulaClinica(modelo,protocolos);
+    const refId='modelo_'+modelo;
+    const documento=doc(gestor,'instrumentosClinicos',refId);
+    const rascunho={
+      ...data,serieId:refId,versao:1,origemVersaoId:'',estado:'rascunho',
+      criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),
+      criadoPorUid:'gestor-usg',criadoPorNome:'Gestor',
+      atualizadoPorUid:'gestor-usg',atualizadoPorNome:'Gestor',
+    };
+    await assertFails(setDoc(doc(enfermeiro,'instrumentosClinicos',refId),rascunho));
+    await assertSucceeds(setDoc(documento,rascunho));
+    await assertSucceeds(updateDoc(documento,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+    await assertFails(updateDoc(documento,{titulo:'Adulterado',atualizadoEm:serverTimestamp()}));
+  }
 });
 test('regras do catálogo aceitam natureza diagnóstica homologada e rejeitam valores inventados', async () => {
   await seedProfile('gestor-catalogo', 'Liberado', { gestorConteudos: true, paginasPermitidas: ['GestaoConteudos'] });

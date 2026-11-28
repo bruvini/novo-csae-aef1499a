@@ -54,6 +54,11 @@ export function informacoesMotor(id: string) {
 export type ConfiguracaoFormulaClinica = {
   versaoEsquema: 1;
   entradas: CampoDeEntradaClinica[];
+  /** Regras declarativas de consistência entre campos, sem decisões clínicas automáticas. */
+  restricoes?: Array<
+    | {tipo: 'data_ordenada'; inicio: string; fim: string; mensagem: string}
+    | {tipo: 'numero_maior_igual'; maior: string; menor: string; mensagem: string}
+  >;
   parametros: { chave: string; titulo: string; valor: number; unidade: string }[];
   saidas: {
     chave: string;

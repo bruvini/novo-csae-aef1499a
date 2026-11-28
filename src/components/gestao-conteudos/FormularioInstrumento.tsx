@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { criarInstrumentoVazio, criarPergunta, criarAlternativa, criarFonte, criarFaixa, dominioPontuacao, normalizar, pontuarInstrumento, validarInstrumento } from '@/utils/instrumentosClinicos';
-import { definicaoIdadeGestacional, definicaoFormulaEmBranco, modeloIdadeGestacionalJaExiste } from '@/domain/instrumentosClinicos/modeloIdadeGestacional';
+import { definicaoFormulaEmBranco } from '@/domain/instrumentosClinicos/modeloIdadeGestacional';
+import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFormula } from '@/domain/instrumentosClinicos/modelosFormulaClinica';
 import EditorFormulaNumerica from './EditorFormulaNumerica';
 import { modelosDisponiveis, montarModeloInstrumento, type ModeloInstrumentoId } from '@/utils/modelosInstrumentosClinicos';
 import { atualizarRascunho, criarRascunho, publicarInstrumento } from '@/services/bancodados/instrumentosClinicosDB';
@@ -88,7 +89,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const [buscaNHB,setBuscaNHB]=useState('');
   const { toast }=useToast();
   const disponiveis = useMemo(() => modelosDisponiveis(registros), [registros]);
-  const dumDisponivel=!modeloIdadeGestacionalJaExiste(registros);
+  const modelosNumericos=useMemo(()=>modelosFormulaDisponiveis(registros),[registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -99,7 +100,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(dados.modeloOrigemId==='ig_dum'?dumDisponivel:disponiveis.some(m => m.id === dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId))) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -155,21 +156,29 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             ) : <p className="rounded-md bg-white border p-3 text-sm text-emerald-900">Todos os oito modelos já constam no catálogo, inclusive rascunhos. Você ainda pode cadastrar instrumentos novos do zero.</p>}
             {dados.modeloOrigemId && <div className="space-y-1 rounded-md border border-emerald-200 bg-white p-3 text-xs">
               <p className="font-semibold text-emerald-900">Modelo carregado: {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.nome ?? dados.sigla}</p>
-              <p>Confira protocolos vinculados, fontes, alternativas e faixas antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
+              <p>Confira protocolos vinculados, fontes, parâmetros e interpretações antes de publicar. O modelo é apenas um ponto de partida, não uma validação clínica automática.</p>
               {disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso && <p className="text-amber-800 font-medium">{disponiveis.find(m=>m.id===dados.modeloOrigemId)?.aviso}</p>}
               <Button type="button" size="sm" variant="outline" onClick={()=>setDados(criarInstrumentoVazio())}>Voltar ao cadastro em branco</Button>
             </div>}
           </div>}
 
-          {!edicao && <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-2">
-            <p className="font-semibold text-sm text-blue-950 flex items-center gap-2"><Calculator className="h-4 w-4"/> Motor numérico e temporal</p>
-            <p className="text-xs text-muted-foreground">Inaugure o novo motor com um modelo de idade gestacional pela DUM, ou crie uma fórmula nova com entradas e operações permitidas.</p>
-            <div className="flex flex-wrap gap-2">
-              {dumDisponivel && <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoIdadeGestacional(protocolos))}>Usar modelo IG pela DUM</Button>}
-              <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoFormulaEmBranco())}>Nova fórmula em branco</Button>
+          {!edicao && <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-sm text-blue-950 flex items-center gap-2"><Calculator className="h-4 w-4"/> Cálculos numéricos e temporais</p>
+              <Badge variant="secondary">{modelosNumericos.length} modelo(s) por cadastrar</Badge>
             </div>
-            {!dumDisponivel && <p className="text-xs text-emerald-900">O modelo de IG pela DUM já foi cadastrado, inclusive se estiver em rascunho. Abra o registro na lista para revisá-lo.</p>}
-            {dados.tipoMotor==='formula_numerica' && <p className="text-xs font-medium text-blue-900">Motor selecionado: cálculo numérico e temporal.</p>}
+            <p className="text-xs text-muted-foreground">Escolha um modelo com campos, operações e fontes para revisar antes do cadastro; modelos já cadastrados desaparecem desta lista. Nenhum modelo é gravado automaticamente.</p>
+            {modelosNumericos.length>0 ?
+              <Select value={modelosNumericos.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''}
+                onValueChange={id=>setDados(montarModeloFormulaClinica(id as IdModeloFormula,protocolos))}>
+                <SelectTrigger aria-label="Escolher modelo numérico ou temporal"><SelectValue placeholder="Selecionar um modelo numérico ou temporal"/></SelectTrigger>
+                <SelectContent>
+                  {modelosNumericos.map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}{m.volume?' · Vol. '+m.volume:''}</SelectItem>)}
+                </SelectContent>
+              </Select>:
+              <p className="rounded-md bg-white p-2 text-sm text-blue-900">Todos os modelos numéricos e temporais desta primeira seleção já estão cadastrados.</p>}
+            <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoFormulaEmBranco())}>Nova fórmula em branco</Button>
+            {dados.tipoMotor==='formula_numerica'&&dados.modeloOrigemId&&<p className="text-xs font-medium text-blue-900">Modelo selecionado: {dados.titulo}. Revise fontes, protocolos e simule antes de salvar.</p>}
           </div>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
@@ -285,7 +294,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           <PainelTeste instrumento={dados} nhbs={nhbs}/>
           </>:dados.configuracaoFormula?
             <EditorFormulaNumerica config={dados.configuracaoFormula}
-              modelo={dados.modeloOrigemId==='ig_dum'?'ig_dum':undefined}
+              modelo={dados.modeloOrigemId}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
             :<p className="text-sm text-red-600">Configuração de fórmula ausente.</p>}
 
