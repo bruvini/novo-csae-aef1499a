@@ -108,7 +108,7 @@ export default function InstrumentosClinicos() {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 className="text-xl font-semibold text-csae-green-800 flex items-center gap-2"><Calculator className="w-5 h-5"/> Escalas e Calculadoras</h3>
-        <p className="text-sm text-muted-foreground">Cadastro de instrumentos clínicos. Nesta primeira versão, apenas questionários pontuados; aplicação nas consultas será uma entrega posterior.</p>
+        <p className="text-sm text-muted-foreground">Cadastro administrativo de questionários pontuados e cálculos numéricos e temporais. A aplicação nas consultas será uma entrega posterior.</p>
       </div>
       <Button disabled={abrindoNovo} onClick={()=>void abrirNovo()}><Plus className="mr-2 w-4 h-4"/> Cadastrar instrumento</Button>
     </div>
@@ -173,7 +173,7 @@ export default function InstrumentosClinicos() {
           <TableBody>{filtrados.map(r=><TableRow key={r.id}>
             <TableCell className="min-w-[190px]">
               <div className="font-medium">{r.titulo}</div>
-              <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · Questionário pontuado</div>
+              <div className="text-xs text-muted-foreground">{r.sigla || 'Sem sigla'} · {r.tipoMotor==='formula_numerica'?'Cálculo numérico/temporal':'Questionário pontuado'}</div>
             </TableCell>
             <TableCell className="max-w-[210px]"><p className="text-xs line-clamp-3">{obterNomes(r.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p></TableCell>
             <TableCell className="max-w-[190px]"><p className="text-xs line-clamp-3">{obterNomes([...new Set(r.faixas.flatMap(f=>f.nhbIds))],nhbs).join(' · ')||'Nenhuma'}</p></TableCell>
@@ -196,7 +196,7 @@ export default function InstrumentosClinicos() {
     </>}
     <div className="rounded-lg border bg-white px-4 py-3">
       <h4 className="text-sm font-semibold mb-1">Próximos motores de cálculo</h4>
-      <p className="text-xs text-muted-foreground mb-2">A estrutura técnica já está planejada. O cadastro só será habilitado após validação dos respectivos cálculos e critérios clínicos.</p>
+      <p className="text-xs text-muted-foreground mb-2">Cálculos numéricos e temporais já estão disponíveis no cadastro. Os demais tipos aguardam validação dos respectivos cálculos e critérios clínicos.</p>
       <div className="flex flex-wrap gap-2">
         {CATALOGO_MOTORES.filter(m=>m.estado==='planejado').map(m=>(
           <span key={m.id} className="inline-flex items-center rounded-full border bg-slate-50 px-3 py-1 text-xs text-muted-foreground" title={m.descricao}>{m.titulo} · em preparação</span>
@@ -233,16 +233,35 @@ export default function InstrumentosClinicos() {
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{visualizacao?.titulo}</DialogTitle><DialogDescription>Consulta administrativa da definição e versão do instrumento.</DialogDescription></DialogHeader>
         {visualizacao && <div className="space-y-4 text-sm">
-          <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">Questionário pontuado</Badge></div>
+          <div className="flex flex-wrap gap-2"><Badge>{visualizacao.estado}</Badge><Badge variant="outline">Versão {visualizacao.versao}</Badge><Badge variant="outline">{visualizacao.tipoMotor==='formula_numerica'?'Cálculo numérico/temporal':'Questionário pontuado'}</Badge></div>
           <p>{visualizacao.descricao}</p>
           {visualizacao.instrucoes && <p className="rounded-lg bg-slate-50 p-3">{visualizacao.instrucoes}</p>}
           <p><strong>Protocolos:</strong> {obterNomes(visualizacao.protocoloIds,protocolos).join(' · ')||'Nenhum'}</p>
-          <div><strong>Perguntas:</strong><div className="space-y-2 mt-2">
-            {visualizacao.perguntas.map((p,i)=><div key={p.id} className="rounded-lg border p-3"><p className="font-medium">{i+1}. {p.texto}</p><p className="text-xs text-muted-foreground mt-1">{p.alternativas.map(a=>`${a.texto}: ${a.pontos} ponto(s)`).join(' · ')}</p></div>)}
-          </div></div>
-          <div><strong>Interpretações:</strong><div className="space-y-2 mt-2">
-            {visualizacao.faixas.map(f=><div key={f.id} className="rounded-lg bg-slate-50 p-3"><p className="font-medium">{f.minimo}–{f.maximo}: {f.titulo}</p><p>{f.significado}</p>{f.nhbIds.length>0&&<p className="text-xs text-amber-700 mt-1">NHBs sugeridas: {obterNomes(f.nhbIds,nhbs).join(', ')}</p>}</div>)}
-          </div></div>
+          {visualizacao.tipoMotor==='formula_numerica' && visualizacao.configuracaoFormula ?
+            <div className="space-y-3">
+              <div className="rounded-md border p-3 space-y-2">
+                <strong>Entradas</strong>
+                {visualizacao.configuracaoFormula.entradas.map(e=><p key={e.chave} className="text-sm">{e.titulo} · {e.tipo}</p>)}
+              </div>
+              <div className="rounded-md border p-3 space-y-2">
+                <strong>Parâmetros</strong>
+                {visualizacao.configuracaoFormula.parametros.length===0?<p className="text-muted-foreground">Nenhum</p>:
+                  visualizacao.configuracaoFormula.parametros.map(p=><p key={p.chave}>{p.titulo}: {p.valor} {p.unidade}</p>)}
+              </div>
+              <div className="rounded-md border p-3 space-y-2">
+                <strong>Saídas previstas</strong>
+                {visualizacao.configuracaoFormula.saidas.map(s=><p key={s.chave}>{s.titulo} · {s.formato.replace('_',' ')}</p>)}
+              </div>
+              <p className="text-xs text-muted-foreground">O simulador de fórmulas está disponível antes da publicação, no editor do instrumento em rascunho.</p>
+            </div>:
+            <>
+              <div><strong>Perguntas:</strong><div className="space-y-2 mt-2">
+                {visualizacao.perguntas.map((p,i)=><div key={p.id} className="rounded-lg border p-3"><p className="font-medium">{i+1}. {p.texto}</p><p className="text-xs text-muted-foreground mt-1">{p.alternativas.map(a=>`${a.texto}: ${a.pontos} ponto(s)`).join(' · ')}</p></div>)}
+              </div></div>
+              <div><strong>Interpretações:</strong><div className="space-y-2 mt-2">
+                {visualizacao.faixas.map(f=><div key={f.id} className="rounded-lg bg-slate-50 p-3"><p className="font-medium">{f.minimo}–{f.maximo}: {f.titulo}</p><p>{f.significado}</p>{f.nhbIds.length>0&&<p className="text-xs text-amber-700 mt-1">NHBs sugeridas: {obterNomes(f.nhbIds,nhbs).join(', ')}</p>}</div>)}
+              </div></div>
+            </>}
           <div className="space-y-1"><strong>Fontes e referências:</strong>
             {visualizacao.fontes.map(f=><div key={f.id} className="border-b pb-2"><p>{f.titulo} {f.anoOuVersao&&<span className="text-muted-foreground">· {f.anoOuVersao}</span>}</p>
               {f.url.startsWith('https://')&&<a className="text-csae-green-700 underline break-all" href={f.url} target="_blank" rel="noopener noreferrer">{f.url}</a>}

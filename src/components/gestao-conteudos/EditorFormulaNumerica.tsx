@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2, FlaskConical, CalendarDays } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import type { ConfiguracaoFormulaClinica, TermoFormula } from '@/domain/instrumentosClinicos/motores';
+import { executarFormula, validarConfiguracaoFormula } from '@/domain/instrumentosClinicos/formulaNumericaTemporal';
+
+type E=ConfiguracaoFormulaClinica['entradas'][number];
+type P=ConfiguracaoFormulaClinica['parametros'][number];
+type S=ConfiguracaoFormulaClinica['saidas'][number];
+type Props={config:ConfiguracaoFormulaClinica;onChange:(c:ConfiguracaoFormulaClinica)=>void;modelo?:string};
+function hojeLocal():string {
+  const d=new Date();
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
+function chaveNova(prefixo:string,items:{chave:string}[]):string {
+  let n=1;
+  while(items.some(x=>x.chave===`${prefixo}_${n}`))n+=1;
+  return `${prefixo}_${n}`;
+}
+function primeiro(c:ConfiguracaoFormulaClinica,tipo:'data'|'numero'):string {
+  return c.entradas.find(e=>e.tipo===tipo || tipo==='numero'&&e.tipo==='inteiro')?.chave??'';
+}
+function fonteNumericaPadrao(c:ConfiguracaoFormulaClinica):TermoFormula {
+  return c.parametros[0] ? {tipo:'parametro_numerico',chave:c.parametros[0].chave}
+    : primeiro(c,'numero') ? {tipo:'entrada_numerica',chave:primeiro(c,'numero')}
+    : {tipo:'constante',valor:0};
+}
+function novaExpressao(tipo:TermoFormula['tipo'],c:ConfiguracaoFormulaClinica):TermoFormula {
+  if(tipo==='diferenca_dias') {
+    const datas=c.entradas.filter(e=>e.tipo==='data').map(e=>e.chave);
+    return {tipo:'diferenca_dias',inicio:datas[0]??'',fim:datas[1]??datas[0]??''};
+  }
+  if(tipo==='adicionar_dias')return {tipo:'adicionar_dias',data:primeiro(c,'data'),dias:fonteNumericaPadrao(c)};
+  if(tipo==='entrada_numerica')return {tipo:'entrada_numerica',chave:primeiro(c,'numero')};
+  if(tipo==='parametro_numerico')return {tipo:'parametro_numerico',chave:c.parametros[0]?.chave??''};
+  if(tipo==='operacao')return {tipo:'operacao',operador:'somar',termos:[fonteNumericaPadrao(c),{tipo:'constante',valor:0}]};
+  return {tipo:'constante',valor:0};
+}
+function FonteNumerica({valor,config,onChange}:{valor:TermoFormula;config:ConfiguracaoFormulaClinica;onChange:(v:TermoFormula)=>void}) {
+  const numericas=config.entradas.filter(e=>e.tipo==='numero'||e.tipo==='inteiro');
+  const tipos=['constante','entrada_numerica','parametro_numerico'] as const;
+  return <div className="flex flex-wrap items-center gap-2">
+    <Select value={tipos.includes(valor.tipo as typeof tipos[number])?valor.tipo:'constante'}
+      onValueChange={v=>onChange(novaExpressao(v as TermoFormula['tipo'],config))}>
+      <SelectTrigger className="min-w-[130px] flex-1"><SelectValue/></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="constante">Número fixo</SelectItem>
+        <SelectItem value="entrada_numerica" disabled={!numericas.length}>Campo numérico</SelectItem>
+        <SelectItem value="parametro_numerico" disabled={!config.parametros.length}>Parâmetro</SelectItem>
+      </SelectContent>
+    </Select>
+    {valor.tipo==='constante' && <Input aria-label="Valor fixo" type="number" step="any" className="w-28" value={valor.valor}
+      onChange={e=>onChange({...valor,valor:Number(e.target.value)})}/>}
+    {valor.tipo==='entrada_numerica' && <Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}>
+      <SelectTrigger className="flex-1 min-w-[140px]"><SelectValue placeholder="Selecione"/></SelectTrigger>
+      <SelectContent>{numericas.map(e=><SelectItem key={e.chave} value={e.chave}>{e.titulo}</SelectItem>)}</SelectContent>
+    </Select>}
+    {valor.tipo==='parametro_numerico' && <Select value={valor.chave} onValueChange={chave=>onChange({...valor,chave})}>
+      <SelectTrigger className="flex-1 min-w-[140px]"><SelectValue placeholder="Selecione"/></SelectTrigger>
+      <SelectContent>{config.parametros.map(p=><SelectItem key={p.chave} value={p.chave}>{p.titulo}</SelectItem>)}</SelectContent>
+    </Select>}
+  </div>;
+}
+function ExpressaoEditor({saida,config,onChange}:{saida:S;config:ConfiguracaoFormulaClinica;onChange:(s:S)=>void}){
+  const e=saida.expressao;
+  const datas=config.entradas.filter(f=>f.tipo==='data');
+  const numeros=config.entradas.filter(f=>f.tipo==='numero'||f.tipo==='inteiro');
+  const editarExpressao=(expr:TermoFormula)=>onChange({...saida,expressao:expr});
+  const listaDatas=(valor:string,selecionar:(v:string)=>void)=>(
+    <Select value={valor} onValueChange={selecionar}>
+      <SelectTrigger className="w-full"><SelectValue placeholder="Selecionar data"/></SelectTrigger>
+      <SelectContent>{datas.map(d=><SelectItem key={d.chave} value={d.chave}>{d.titulo}</SelectItem>)}</SelectContent>
+    </Select>);
+  return <div className="space-y-2 rounded-md bg-slate-50 p-3">
+    <Label>Operação da fórmula</Label>
+    <Select value={e.tipo} onValueChange={v=>editarExpressao(novaExpressao(v as TermoFormula['tipo'],config))}>
+      <SelectTrigger><SelectValue/></SelectTrigger>
+      <SelectContent>
+        {saida.formato==='data'?<SelectItem value="adicionar_dias">Somar dias a uma data</SelectItem>:
+          <>
+            <SelectItem value="diferenca_dias" disabled={datas.length<2}>Dias entre duas datas</SelectItem>
+            <SelectItem value="entrada_numerica" disabled={!numeros.length}>Valor de um campo numérico</SelectItem>
+            <SelectItem value="parametro_numerico" disabled={!config.parametros.length}>Valor de um parâmetro</SelectItem>
+            <SelectItem value="constante">Valor fixo</SelectItem>
+            <SelectItem value="operacao">Operação aritmética com 2 valores</SelectItem>
+          </>}
+      </SelectContent>
+    </Select>
+    {e.tipo==='diferenca_dias'&&<div className="grid sm:grid-cols-2 gap-2">
+      <div><Label>Data inicial</Label>{listaDatas(e.inicio,v=>editarExpressao({...e,inicio:v}))}</div>
+      <div><Label>Data final</Label>{listaDatas(e.fim,v=>editarExpressao({...e,fim:v}))}</div>
+    </div>}
+    {e.tipo==='adicionar_dias'&&<div className="grid sm:grid-cols-2 gap-2">
+      <div><Label>Data de origem</Label>{listaDatas(e.data,v=>editarExpressao({...e,data:v}))}</div>
+      <div><Label>Quantidade de dias</Label><FonteNumerica valor={e.dias} config={config} onChange={dias=>editarExpressao({...e,dias})}/></div>
+    </div>}
+    {(e.tipo==='constante'||e.tipo==='entrada_numerica'||e.tipo==='parametro_numerico') &&
+      <FonteNumerica valor={e} config={config} onChange={editarExpressao}/>}
+    {e.tipo==='operacao'&&<div className="space-y-2">
+      <Select value={e.operador} onValueChange={v=>editarExpressao({...e,operador:v as typeof e.operador})}>
+        <SelectTrigger><SelectValue/></SelectTrigger>
+        <SelectContent>{[
+          ['somar','Somar'],['subtrair','Subtrair'],['multiplicar','Multiplicar'],['dividir','Dividir'],
+          ['minimo','Menor valor'],['maximo','Maior valor'],
+        ].map(([k,v])=><SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+      </Select>
+      {e.termos.slice(0,2).map((termo,i)=><div key={i}><Label>Operando {i+1}</Label>
+        <FonteNumerica valor={termo} config={config} onChange={novo=>editarExpressao({...e,termos:e.termos.map((t,j)=>i===j?novo:t)})}/>
+      </div>)}
+    </div>}
+  </div>;
+}
+export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
+  const [respostas,setRespostas]=useState<Record<string,string>>({});
+  const [simulado,setSimulado]=useState(false);
+  useEffect(()=>{setRespostas({});setSimulado(false);},[modelo]);
+  const valido=useMemo(()=>validarConfiguracaoFormula(config,modelo),[config,modelo]);
+  const resultado=useMemo(()=>simulado?executarFormula(config,respostas,modelo):null,[simulado,config,respostas,modelo]);
+  const atual=(patch:Partial<ConfiguracaoFormulaClinica>)=>{setSimulado(false);onChange({...config,...patch});};
+  const entradas=(fn:(it:E,i:number)=>E)=>atual({entradas:config.entradas.map(fn)});
+  const params=(fn:(it:P,i:number)=>P)=>atual({parametros:config.parametros.map(fn)});
+  const saidas=(fn:(it:S,i:number)=>S)=>atual({saidas:config.saidas.map(fn)});
+  return <div className="space-y-5">
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+        <h3 className="font-semibold">4. Campos de entrada</h3>
+        <div className="flex gap-1">
+          <Button type="button" variant="outline" size="sm" disabled={config.entradas.length>=12||!!modelo} onClick={()=>atual({entradas:[...config.entradas,
+            {chave:chaveNova('data',config.entradas),titulo:'Nova data',tipo:'data',obrigatorio:true}]})}><Plus className="h-4 w-4 mr-1"/> Data</Button>
+          <Button type="button" variant="outline" size="sm" disabled={config.entradas.length>=12||!!modelo} onClick={()=>atual({entradas:[...config.entradas,
+            {chave:chaveNova('numero',config.entradas),titulo:'Novo número',tipo:'numero',obrigatorio:true}]})}><Plus className="h-4 w-4 mr-1"/> Número</Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">As chaves técnicas são estáveis para preservar as fórmulas. O título pode ser ajustado.</p>
+      {config.entradas.map((it,i)=><div key={it.chave} className="rounded-lg border p-3 space-y-2">
+        <div className="flex justify-between items-center"><span className="text-xs font-medium">Campo {i+1} · {it.chave}</span>
+          <Button type="button" size="icon" variant="ghost" disabled={config.entradas.length<=1||!!modelo} aria-label="Remover campo" onClick={()=>atual({entradas:config.entradas.filter((_,j)=>j!==i)})}><Trash2 className="h-4 w-4"/></Button>
+        </div>
+        <div className="grid sm:grid-cols-[1fr_160px] gap-2">
+          <div><Label>Rótulo apresentado *</Label><Input value={it.titulo} onChange={e=>entradas((x,j)=>j===i?{...x,titulo:e.target.value}:x)}/></div>
+          <div><Label>Formato</Label><Select value={it.tipo} disabled={!!modelo} onValueChange={v=>entradas((x,j)=>j===i?{...x,tipo:v as E['tipo']}:x)}>
+            <SelectTrigger><SelectValue/></SelectTrigger><SelectContent>
+              <SelectItem value="data">Data</SelectItem><SelectItem value="numero">Número decimal</SelectItem><SelectItem value="inteiro">Número inteiro</SelectItem>
+            </SelectContent></Select></div>
+        </div>
+      </div>)}
+    </section>
+    <section className="space-y-2">
+      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+        <h3 className="font-semibold">5. Parâmetros do cálculo</h3>
+        <Button size="sm" type="button" variant="outline" disabled={config.parametros.length>=12||!!modelo}
+          onClick={()=>atual({parametros:[...config.parametros,{chave:chaveNova('parametro',config.parametros),titulo:'Parâmetro numérico',valor:0,unidade:''}]})}><Plus className="h-4 w-4 mr-1"/> Parâmetro</Button>
+      </div>
+      {!config.parametros.length&&<p className="text-xs text-muted-foreground">Nenhum parâmetro constante. Opcional para cálculos com apenas entradas.</p>}
+      {config.parametros.map((p,i)=><div key={p.chave} className="grid sm:grid-cols-[1fr_135px_100px_36px] gap-2 items-end rounded-md border p-3">
+        <div><Label>Título · {p.chave}</Label><Input value={p.titulo} onChange={e=>params((x,j)=>i===j?{...x,titulo:e.target.value}:x)}/></div>
+        <div><Label>Valor</Label><Input type="number" step="any" disabled={!!modelo} value={p.valor} onChange={e=>params((x,j)=>i===j?{...x,valor:Number(e.target.value)}:x)}/></div>
+        <div><Label>Unidade</Label><Input value={p.unidade} onChange={e=>params((x,j)=>i===j?{...x,unidade:e.target.value}:x)}/></div>
+        <Button type="button" size="icon" variant="ghost" disabled={!!modelo} aria-label="Remover parâmetro" onClick={()=>atual({parametros:config.parametros.filter((_,j)=>i!==j)})}><Trash2 className="w-4 h-4"/></Button>
+      </div>)}
+      {modelo==='ig_dum'&&<p className="text-xs text-muted-foreground">No modelo DUM, a referência de 280 dias é fixa para evitar alterações silenciosas da regra de datação. Para outro cálculo, crie um instrumento em branco.</p>}
+    </section>
+    <section className="space-y-3">
+      <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+        <h3 className="font-semibold">6. Resultados e operações</h3>
+        <Button size="sm" variant="outline" type="button" disabled={config.saidas.length>=8||!!modelo}
+          onClick={()=>atual({saidas:[...config.saidas,{chave:chaveNova('resultado',config.saidas),titulo:'Novo resultado',formato:'numero',expressao:{tipo:'constante',valor:0}}]})}><Plus className="h-4 w-4 mr-1"/> Resultado</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Os cálculos usam apenas operações predefinidas; o sistema não executa scripts, fórmulas livres ou código JavaScript.</p>
+      {config.saidas.map((s,i)=><div key={s.chave} className="space-y-3 rounded-lg border p-3">
+        <div className="flex items-center justify-between"><p className="font-medium text-sm">Saída {i+1} · {s.chave}</p>
+          <Button type="button" variant="ghost" size="icon" disabled={config.saidas.length<=1||!!modelo} aria-label="Remover saída" onClick={()=>atual({saidas:config.saidas.filter((_,j)=>i!==j)})}><Trash2 className="w-4 h-4"/></Button>
+        </div>
+        <div className="grid sm:grid-cols-[1fr_170px] gap-2">
+          <div><Label>Rótulo</Label><Input value={s.titulo} onChange={e=>saidas((x,j)=>i===j?{...x,titulo:e.target.value}:x)}/></div>
+          <div><Label>Apresentação</Label><Select disabled={!!modelo} value={s.formato}
+            onValueChange={v=>saidas((x,j)=>i===j?{...x,formato:v as S['formato'],expressao:novaExpressao(v==='data'?'adicionar_dias':'diferenca_dias',config),minimo:undefined,maximo:undefined,alertaAcima:undefined}:x)}>
+            <SelectTrigger><SelectValue/></SelectTrigger><SelectContent>
+              <SelectItem value="numero">Número</SelectItem><SelectItem value="semanas_dias">Semanas e dias</SelectItem><SelectItem value="data">Data</SelectItem>
+            </SelectContent></Select></div>
+        </div>
+        {modelo==='ig_dum' ?
+          <div className="rounded-md bg-emerald-50 p-3 text-sm">{s.chave==='ig'?'Dias completos da DUM até a data avaliada, convertidos em semanas e dias.':'DUM acrescida de 280 dias corridos.'}</div>:
+          <ExpressaoEditor saida={s} config={config} onChange={x=>saidas((ant,j)=>i===j?x:ant)}/>}
+        {s.formato!=='data'&&<div className="grid sm:grid-cols-3 gap-2">
+          <div><Label>Mínimo permitido (opcional)</Label><Input type="number" step="any" disabled={!!modelo} value={s.minimo??''} onChange={e=>saidas((x,j)=>i===j?{...x,minimo:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div>
+          <div><Label>Máximo permitido (opcional)</Label><Input type="number" step="any" disabled={!!modelo} value={s.maximo??''} onChange={e=>saidas((x,j)=>i===j?{...x,maximo:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div>
+          <div><Label>Alerta acima de (opcional)</Label><Input type="number" step="any" disabled={!!modelo} value={s.alertaAcima??''} onChange={e=>saidas((x,j)=>i===j?{...x,alertaAcima:e.target.value===''?undefined:Number(e.target.value)}:x)}/></div>
+        </div>}
+      </div>)}
+    </section>
+    <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+      <h3 className="flex gap-2 items-center font-semibold"><FlaskConical className="w-4 h-4"/> Simulador administrativo — sem dados de pacientes</h3>
+      <p className="text-xs text-muted-foreground">Insira datas fictícias para conferir os resultados. Os valores não são salvos, nem enviados ao Firestore.</p>
+      <div className="grid sm:grid-cols-2 gap-3">
+        {config.entradas.map(entrada=><div key={entrada.chave}>
+          <Label>{entrada.titulo}</Label>
+          <Input aria-label={entrada.titulo} type={entrada.tipo==='data'?'date':'number'}
+            value={respostas[entrada.chave]??(entrada.chave==='data_referencia'?hojeLocal():'')}
+            step={entrada.tipo==='inteiro'?'1':'any'}
+            onChange={e=>{setSimulado(false);setRespostas(r=>({...r,[entrada.chave]:e.target.value}))}}/>
+        </div>)}
+      </div>
+      <Button type="button" disabled={valido.length>0} onClick={()=>{setRespostas(r=>({...r,...(!r.data_referencia&&config.entradas.some(e=>e.chave==='data_referencia')?{data_referencia:hojeLocal()}:{})}));setSimulado(true);}}>
+        <CalendarDays className="h-4 w-4 mr-2"/> Calcular exemplo
+      </Button>
+      {valido.length>0&&<p className="text-sm text-amber-800">Revise a configuração: {valido[0]}</p>}
+      {resultado?.ok===false&&<p role="alert" className="rounded-md border border-red-200 p-3 text-sm text-red-700">{resultado.erros.join(' ')}</p>}
+      {resultado?.ok&&<div className="space-y-2">
+        {resultado.resultados.map(r=><div key={r.chave} className="rounded-lg bg-white border p-3">
+          <p className="text-xs text-muted-foreground">{r.titulo}</p>
+          <p className="text-lg font-semibold">{r.texto}{r.unidade?' '+r.unidade:''}</p>
+          {r.alerta&&<p className="text-xs text-amber-700">{r.alerta}</p>}
+        </div>)}
+        <p className="text-xs text-muted-foreground">Estimativa cronológica; verificar pertinência clínica, confiabilidade da DUM e eventual datação ecográfica.</p>
+      </div>}
+    </section>
+  </div>;
+}

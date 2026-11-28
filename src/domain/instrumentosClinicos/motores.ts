@@ -1,8 +1,8 @@
 /**
  * Registro técnico de motores de instrumentos clínicos.
  *
- * A execução e a publicação continuam restritas ao questionario_pontuado.
- * Os demais contratos são candidatos de evolução, não um avaliador clínico pronto.
+ * Questionários pontuados e fórmulas numéricas/temporais são motores disponíveis.
+ * Demais contratos permanecem planejados, sem execução clínica.
  * NÃO avaliar expressões arbitrárias, scripts, JSONLogic ou código fornecido pelo cadastro.
  */
 export const CATALOGO_MOTORES = [
@@ -17,8 +17,8 @@ export const CATALOGO_MOTORES = [
     id: 'formula_numerica',
     titulo: 'Cálculo numérico e temporal',
     descricao: 'Entradas numéricas ou datas, operadores permitidos e resultado com unidade.',
-    exemplos: ['Idade gestacional pela DUM', 'PUSH — área e componentes'],
-    estado: 'planejado',
+    exemplos: ['Idade gestacional pela DUM', 'Cálculos numéricos parametrizados'],
+    estado: 'disponivel',
   },
   {
     id: 'classificador_criterios',
@@ -50,7 +50,24 @@ export function informacoesMotor(id: string) {
   return CATALOGO_MOTORES.find(m => m.id === id);
 }
 
-/** Contratos internos para expansão futura; nenhum deles permite execução nesta entrega. */
+/** Contrato de fórmula segura, versionada e inspecionável, sem código executável. */
+export type ConfiguracaoFormulaClinica = {
+  versaoEsquema: 1;
+  entradas: CampoDeEntradaClinica[];
+  parametros: { chave: string; titulo: string; valor: number; unidade: string }[];
+  saidas: {
+    chave: string;
+    titulo: string;
+    formato: 'numero' | 'semanas_dias' | 'data';
+    expressao: TermoFormula;
+    minimo?: number;
+    maximo?: number;
+    alertaAcima?: number;
+    unidade?: string;
+  }[];
+};
+
+/** Contratos de expansão futura, além da fórmula já disponível. */
 export type CampoDeEntradaClinica = {
   chave: string;
   titulo: string;
@@ -66,15 +83,17 @@ export type CampoDeEntradaClinica = {
 export type TermoFormula =
   | {tipo: 'constante'; valor: number}
   | {tipo: 'entrada_numerica'; chave: string}
+  | {tipo: 'parametro_numerico'; chave: string}
   | {tipo: 'operacao'; operador: 'somar' | 'subtrair' | 'multiplicar' | 'dividir' | 'minimo' | 'maximo'; termos: TermoFormula[]}
-  | {tipo: 'diferenca_dias'; inicio: string; fim: string};
+  | {tipo: 'diferenca_dias'; inicio: string; fim: string}
+  | {tipo: 'adicionar_dias'; data: string; dias: TermoFormula};
 
 export type CondicaoClinica =
   | {tipo: 'comparacao'; campo: string; operador: 'igual' | 'diferente' | 'maior' | 'maior_ou_igual' | 'menor' | 'menor_ou_igual'; valor: string | number | boolean}
   | {tipo: 'todos' | 'algum'; condicoes: CondicaoClinica[]};
 
 export type ConfiguracaoMotorPlanejado =
-  | {tipoMotor: 'formula_numerica'; entradas: CampoDeEntradaClinica[]; formula: TermoFormula; unidadeResultado: string}
+  | {tipoMotor: 'formula_numerica'; configuracao: ConfiguracaoFormulaClinica}
   | {tipoMotor: 'classificador_criterios'; entradas: CampoDeEntradaClinica[]; regras: {id: string; condicao: CondicaoClinica; classificacao: string; prioridade: number}[]; comportamentoSemCorrespondencia: 'sem_classificacao'}
   | {tipoMotor: 'tabela_referencia'; entradas: CampoDeEntradaClinica[]; tabela: {id: string; chaves: Record<string,string>; minimo?: number; maximo?: number; descricao: string}[]}
   | {tipoMotor: 'curva_percentil'; entradas: CampoDeEntradaClinica[]; referencia: {nome: string; versao: string; fonte: string; unidade: string}; metodo: 'pendente_de_homologacao'};

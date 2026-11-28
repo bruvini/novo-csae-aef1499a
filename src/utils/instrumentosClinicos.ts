@@ -1,3 +1,4 @@
+import { validarConfiguracaoFormula } from '@/domain/instrumentosClinicos/formulaNumericaTemporal';
 import type {
   AlternativaInstrumento, FaixaInterpretacao, FonteCientifica,
   InstrumentoDefinicao, InstrumentoRegistro, PerguntaInstrumento, ReferenciaClinica,
@@ -84,11 +85,11 @@ function urlHTTPSValida(valor: string): boolean {
 }
 export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): string[] {
   const erros: string[] = [];
-  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
+  if (d.modeloOrigemId !== undefined && !['cage','fagerstrom','audit','braden','flacc','vcss','dermatite_incontinencia','ciwa_ar','ig_dum'].includes(d.modeloOrigemId)) erros.push('Modelo de origem não reconhecido.');
   if (!d.titulo.trim() || d.titulo.length > 180) erros.push('Informe um nome de até 180 caracteres.');
   if (!d.descricao.trim() || d.descricao.length > 1500) erros.push('Informe a finalidade do instrumento (até 1.500 caracteres).');
   if (d.sigla.length > 35 || d.instrucoes.length > 2500) erros.push('Sigla ou instruções excedem o limite.');
-  if (d.tipoMotor !== 'questionario_pontuado') erros.push('Tipo de instrumento ainda não implementado.');
+  if (!['questionario_pontuado','formula_numerica'].includes(d.tipoMotor)) erros.push('Tipo de instrumento ainda não implementado.');
   if (d.protocoloIds.length > 20 || new Set(d.protocoloIds).size !== d.protocoloIds.length) erros.push('Revise os protocolos vinculados.');
   if (publicar && !d.protocoloIds.length) erros.push('Vincule pelo menos um protocolo.');
   if (d.fontes.length > 20) erros.push('O limite é de 20 fontes.');
@@ -100,6 +101,12 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   });
   if (!dataISOValida(d.ultimaRevisaoCientifica) || !dataISOValida(d.proximaRevisaoCientifica))
     erros.push('Datas de revisão devem ser datas válidas.');
+  if (d.tipoMotor === 'formula_numerica') {
+    if(d.perguntas.length || d.faixas.length) erros.push('Fórmulas não podem conter perguntas ou faixas do motor de questionários.');
+    erros.push(...validarConfiguracaoFormula(d.configuracaoFormula,d.modeloOrigemId));
+    return [...new Set(erros)];
+  }
+  if(d.configuracaoFormula !== undefined) erros.push('Questionários pontuados não aceitam configuração de fórmula.');
   if (d.perguntas.length < 1 || d.perguntas.length > 50) erros.push('Cadastre de 1 a 50 perguntas.');
   const ids = new Set<string>();
   d.perguntas.forEach((p, i) => {
@@ -142,7 +149,7 @@ export function validarInstrumento(d: InstrumentoDefinicao, publicar: boolean): 
   return Array.from(new Set(erros));
 }
 export function pontuarInstrumento(d: InstrumentoDefinicao, respostas: Record<string, string>) {
-  if (!d.perguntas.length) return null;
+  if (d.tipoMotor !== 'questionario_pontuado' || !d.perguntas.length) return null;
   let pontos = 0;
   for (const pergunta of d.perguntas) {
     const escolhida = pergunta.alternativas.find(a => a.id === respostas[pergunta.id]);
