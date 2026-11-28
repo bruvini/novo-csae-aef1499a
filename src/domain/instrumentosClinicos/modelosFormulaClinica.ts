@@ -112,28 +112,38 @@ function imcAdulto(protocolos:ReferenciaClinica[]):InstrumentoDefinicao {
   return base('imc_adulto',protocolos,
     'Índice de massa corporal — adulto','IMC-AD',
     'Cálculo matemático do índice peso/altura² para avaliação antropométrica de adultos; não classifica crianças, adolescentes, gestantes ou idosos por pontos de corte do adulto.',
-    'Informe peso em quilogramas e estatura em metros. IMC = kg / m². A interpretação clínica varia conforme faixa etária, gestação e condições especiais. Este motor retorna o número, sem atribuir diagnóstico ou NHB automaticamente.',
+    'Informe peso em quilogramas e estatura em centímetros, conforme os demais instrumentos. IMC = peso(kg) × 10.000 ÷ estatura(cm)². As faixas do Ministério da Saúde são específicas para adultos não gestantes; em idosos, gestantes, crianças e adolescentes os critérios diferem. A classificação serve de apoio, sem diagnóstico ou NHB automática.',
     [
       fonte('imc_ms','Ministério da Saúde — Linha de Cuidado: Obesidade no Adulto, Índice de Massa Corporal',
         'https://linhasdecuidado.saude.gov.br/portal/obesidade-no-adulto/unidade-de-atencao-primaria/definicao-obesidade-no-adulto/indice-massa-corporal/','site_institucional','Acesso 2026'),
       fonte('imc_pcdt','Ministério da Saúde — PCDT de Sobrepeso e Obesidade em Adultos',
-        'https://www.gov.br/saude/pt-br/assuntos/pcdt/s/sobrepeso-e-obesidade-em-adultos/view','diretriz','Atualização 2024'),
+        'https://www.gov.br/conitec/pt-br/midias/protocolos/resumidos/PCDTResumidodeSobrepesoObesidade.pdf.pdf','diretriz','PCDT aprovado em 2020; resumo público'),
     ],{
       versaoEsquema:1,
-      entradas:[entrada('peso_kg','Peso','numero',20,500,'kg'),entrada('altura_m','Estatura','numero',0.8,2.5,'m')],
+      entradas:[entrada('peso_kg','Peso','numero',20,500,'kg'),entrada('altura_cm','Estatura','numero',80,250,'cm')],
       parametros:[],
       saidas:[{chave:'imc',titulo:'Índice de massa corporal',formato:'numero',
-        expressao:op('dividir',e('peso_kg'),op('multiplicar',e('altura_m'),e('altura_m'))),minimo:5,maximo:150,unidade:'kg/m²'}],
+        expressao:op('dividir',op('multiplicar',e('peso_kg'),k(10000)),op('multiplicar',e('altura_cm'),e('altura_cm'))),
+        minimo:5,maximo:150,unidade:'kg/m²'}],
+      interpretacoes:[
+        {id:'imc_baixo',chaveSaida:'imc',maximo:18.5,titulo:'Baixo peso',interpretacao:'IMC abaixo de 18,5 kg/m² em adultos. Avaliar quadro nutricional e contexto clínico.',sinalizacao:'alterado',nhbIds:[]},
+        {id:'imc_eutrofia',chaveSaida:'imc',minimo:18.5,maximo:25,titulo:'Eutrofia',interpretacao:'Faixa de IMC 18,5 a menos de 25 kg/m² para adultos. Não exclui outras alterações de saúde.',sinalizacao:'normal',nhbIds:[]},
+        {id:'imc_sobrepeso',chaveSaida:'imc',minimo:25,maximo:30,titulo:'Sobrepeso',interpretacao:'IMC de 25 a menos de 30 kg/m² em adultos. Avaliar risco cardiometabólico.',sinalizacao:'alterado',nhbIds:[]},
+        {id:'imc_obesidade_1',chaveSaida:'imc',minimo:30,maximo:35,titulo:'Obesidade grau I',interpretacao:'IMC de 30 a menos de 35 kg/m², conforme classificação do Ministério da Saúde.',sinalizacao:'alterado',nhbIds:[]},
+        {id:'imc_obesidade_2',chaveSaida:'imc',minimo:35,maximo:40,titulo:'Obesidade grau II',interpretacao:'IMC de 35 a menos de 40 kg/m², conforme classificação do Ministério da Saúde.',sinalizacao:'alterado',nhbIds:[]},
+        {id:'imc_obesidade_3',chaveSaida:'imc',minimo:40,titulo:'Obesidade grau III',interpretacao:'IMC a partir de 40 kg/m², conforme classificação do Ministério da Saúde.',sinalizacao:'alterado',nhbIds:[]},
+      ],
     });
 }
 function rceAdulto(protocolos:ReferenciaClinica[]):InstrumentoDefinicao {
   return base('rce_adulto',protocolos,
     'Relação cintura-estatura — adulto','RCEST',
     'Razão entre a circunferência abdominal e a estatura em centímetros, para contextualizar avaliação da adiposidade central em adultos.',
-    'Informe cintura e altura na mesma unidade (centímetros). O motor fornece apenas a razão numérica, sem estabelecer diagnóstico ou classificação automática. Os pontos de corte dependem das diretrizes e do contexto clínico.',
+    'Informe cintura e estatura em centímetros. As faixas da diretriz NICE são referência orientativa para adiposidade central; interpretá-las conforme contexto clínico e população. A classificação não confirma diagnóstico nem NHB automaticamente.',
     [
       fonte('rce_pesquisa','Fatores associados à obesidade central em adultos de Florianópolis — Revista Brasileira de Epidemiologia',
         'https://www.scielo.br/j/rbepid/a/sg6dLQ4gfGYjv6Qvd9ypVrp/?lang=pt','artigo','2011'),
+      fonte('rce_nice','NICE NG246 (2025, atualizada em 2026) — avaliação da adiposidade central por relação cintura-estatura','https://www.nice.org.uk/guidance/ng246/chapter/Identifying-and-assessing-overweight-obesity-and-central-adiposity','diretriz','2025–2026','Faixas: 0,4–<0,5; 0,5–<0,6; ≥0,6.'),
       fonte('rce_ms','Ministério da Saúde — Linha de cuidado da obesidade no adulto',
         'https://linhasdecuidado.saude.gov.br/portal/obesidade-no-adulto/unidade-hospitalar-especializada/planejamento-terapeutico/','diretriz','Acesso 2026'),
     ],{
@@ -142,13 +152,19 @@ function rceAdulto(protocolos:ReferenciaClinica[]):InstrumentoDefinicao {
       parametros:[],
       saidas:[{chave:'rce',titulo:'Relação cintura-estatura',formato:'numero',
         expressao:op('dividir',e('cintura_cm'),e('estatura_cm')),minimo:0,maximo:3}],
+      interpretacoes:[
+        {id:'rce_abaixo',chaveSaida:'rce',maximo:0.4,titulo:'Abaixo da faixa orientativa',interpretacao:'Valor inferior a 0,4: não interpretar como normalidade automática. Conferir medidas e o contexto clínico.',sinalizacao:'atencao',nhbIds:[]},
+        {id:'rce_saude',chaveSaida:'rce',minimo:0.4,maximo:0.5,titulo:'Adiposidade central sem risco aumentado pela RCE',interpretacao:'NICE: relação cintura-estatura de 0,4 a menos de 0,5.',sinalizacao:'normal',nhbIds:[]},
+        {id:'rce_aumentada',chaveSaida:'rce',minimo:0.5,maximo:0.6,titulo:'Adiposidade central aumentada',interpretacao:'NICE: relação cintura-estatura de 0,5 a menos de 0,6; avaliar o risco no contexto clínico.',sinalizacao:'alterado',nhbIds:[]},
+        {id:'rce_alta',chaveSaida:'rce',minimo:0.6,titulo:'Adiposidade central elevada',interpretacao:'NICE: relação cintura-estatura a partir de 0,6; avaliar o risco no contexto clínico.',sinalizacao:'alterado',nhbIds:[]},
+      ],
     });
 }
 function pamEstimada(protocolos:ReferenciaClinica[]):InstrumentoDefinicao {
   return base('pam_estimada',protocolos,
     'Pressão arterial média estimada e pressão de pulso','PAM',
     'Estimativa hemodinâmica da pressão arterial média em repouso e diferença entre pressão sistólica e diastólica. Não substitui aferição direta ou avaliação clínica.',
-    'Informe PAS e PAD de uma aferição válida, em mmHg. PAM estimada = PAD + (PAS − PAD)/3. Pressão de pulso = PAS − PAD. A fórmula é aproximação fisiológica, especialmente limitada quando a frequência cardíaca ou as condições hemodinâmicas fogem do habitual.',
+    'Informe PAS e PAD de uma aferição válida, em mmHg. PAM estimada = PAD + (PAS − PAD)/3. Pressão de pulso = PAS − PAD. Não há faixa universal de normalidade aplicável a todo contexto clínico; este modelo não classifica automaticamente PAM ou pressão de pulso. A fórmula é aproximação fisiológica.',
     [fonte('pam_nlm','NCBI Bookshelf — Physiology, Mean Arterial Pressure',
       'https://www.ncbi.nlm.nih.gov/books/NBK538226/','artigo','Atualização disponível no NCBI, consulta 2026')],
     {
@@ -169,7 +185,7 @@ function intervaloDias(protocolos:ReferenciaClinica[]):InstrumentoDefinicao {
     'Intervalo entre dois eventos — dias corridos','INT-DIAS',
     'Contagem de dias civis transcorridos entre duas datas. Utilidade administrativa e de acompanhamento entre consultas, sem interpretação clínica implícita.',
     'Informe a data inicial e a data de referência. O resultado corresponde à diferença de datas em dias corridos, contando zero quando coincidem. Para publicar, vincule um protocolo pertinente e documente a origem da indicação de uso.',
-    [],{
+    [fonte('intervalo_ecma','ECMAScript (TC39) — operações de datas e calendário UTC','https://tc39.es/ecma262/#sec-date-objects','outro','ECMAScript 2026','Referência técnica para diferença entre datas, não um limiar clínico. Vincular o protocolo pertinente antes de publicar.')],{
       versaoEsquema:1,
       entradas:[entrada('data_inicio','Data do evento inicial','data'),entrada('data_referencia','Data do evento de referência','data')],
       restricoes:[{tipo:'data_ordenada',inicio:'data_inicio',fim:'data_referencia',mensagem:'A data do evento inicial não pode ser posterior à data de referência.'}],

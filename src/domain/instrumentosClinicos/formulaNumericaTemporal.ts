@@ -1,9 +1,9 @@
-import type { ConfiguracaoFormulaClinica, TermoFormula } from './motores';
+import type { ConfiguracaoFormulaClinica, TermoFormula, FaixaReferenciaFormula } from './motores';
 
 type Saida = ConfiguracaoFormulaClinica['saidas'][number];
 type TipoValor = 'numero' | 'data';
 type Valor = { tipo: 'numero'; valor: number } | { tipo: 'data'; valor: number };
-type Resposta = { chave: string; titulo: string; formato: Saida['formato']; texto: string; valor: number | string; unidade?: string; alerta?: string };
+type Resposta = { chave: string; titulo: string; formato: Saida['formato']; texto: string; valor: number | string; unidade?: string; alerta?: string; interpretacao?: FaixaReferenciaFormula };
 export type ResultadoFormula = { ok: true; resultados: Resposta[] } | { ok: false; erros: string[] };
 
 const MS_DIA = 24 * 60 * 60 * 1000;
@@ -73,6 +73,50 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
   }
   return {tipo:'numero',erros:['Tipo de expressão não permitido.']};
 }
+/** Limites das faixas: mínimo incluso e máximo exclusivo, comparados ao resultado NÃO arredondado. */
+export function encontrarFaixaReferencia(valor:number,chaveSaida:string,faixas:FaixaReferenciaFormula[]=[]):FaixaReferenciaFormula|undefined {
+  return faixas.find(f=>f.chaveSaida===chaveSaida
+    && (f.minimo===undefined || valor>=f.minimo)
+    && (f.maximo===undefined || valor<f.maximo));
+}
+export function validarFaixasReferencia(config:ConfiguracaoFormulaClinica):string[] {
+  const faixas=config.interpretacoes??[];
+  if(!Array.isArray(faixas)) return ['As faixas de interpretação devem formar uma lista.'];
+  if(faixas.length>40)return ['No máximo 40 faixas de interpretação por instrumento.'];
+  const erros:string[]=[];
+  const ids=new Set<string>();
+  for(const f of faixas) {
+    if(!f || !CHAVE.test(f.id) || ids.has(f.id)) erros.push('Identificador das faixas inválido ou duplicado.');
+    ids.add(f.id);
+    if(!config.saidas.some(s=>s.chave===f.chaveSaida && s.formato==='numero'))
+      erros.push('Faixa vinculada a uma saída que não é numérica.');
+    if(!f.titulo?.trim() || f.titulo.length>180 || !f.interpretacao?.trim() || f.interpretacao.length>1500)
+      erros.push('Informe título (até 180 caracteres) e interpretação clínica (até 1.500 caracteres).');
+    if(!['normal','alterado','atencao'].includes(f.sinalizacao)) erros.push('Sinalização da faixa inválida.');
+    if(!Array.isArray(f.nhbIds) || f.nhbIds.length>20 || new Set(f.nhbIds).size!==f.nhbIds.length
+      || f.nhbIds.some(id=>typeof id!=='string' || id.length>120))
+      erros.push('Revise as NHBs associadas à faixa.');
+    if((f.minimo!==undefined && (!Number.isFinite(f.minimo)||Math.abs(f.minimo)>1_000_000)) ||
+       (f.maximo!==undefined && (!Number.isFinite(f.maximo)||Math.abs(f.maximo)>1_000_000)) ||
+       (f.minimo!==undefined && f.maximo!==undefined && f.minimo>=f.maximo))
+      erros.push('Os limites numéricos da faixa são inválidos (mínimo inclusivo, máximo exclusivo).');
+  }
+  const porSaida=new Map<string,FaixaReferenciaFormula[]>();
+  for(const f of faixas)porSaida.set(f.chaveSaida,[...(porSaida.get(f.chaveSaida)??[]),f]);
+  for(const [chave,lista] of porSaida) {
+    const ordenados=[...lista].sort((a,b)=>(a.minimo??-Infinity)-(b.minimo??-Infinity));
+    for(let i=1;i<ordenados.length;i++) {
+      const anterior=ordenados[i-1],atual=ordenados[i];
+      if((anterior.maximo??Infinity)>(atual.minimo??-Infinity))
+        erros.push('Há faixas de referência sobrepostas para '+chave+'.');
+    }
+  }
+  return [...new Set(erros)];
+}
+export function formatarNumeroClinico(valor:number,casas=2):string {
+  return new Intl.NumberFormat('pt-BR',{minimumFractionDigits:casas,maximumFractionDigits:casas}).format(valor);
+}
+
 export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undefined, modelo=''): string[] {
   if(!c || c.versaoEsquema!==1) return ['Informe uma configuração de fórmula na versão 1.'];
   const erros:string[]=[];
@@ -120,6 +164,7 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
     if(saida.minimo!==undefined && saida.maximo!==undefined && saida.minimo>saida.maximo)
       erros.push('Limites da saída estão invertidos.');
   }
+  erros.push(...validarFaixasReferencia(c));
   if(modelo==='ig_usg') {
     const entradas=[
       ['data_usg','data'],['ig_usg_semanas','inteiro'],['ig_usg_dias','inteiro'],['data_referencia','data'],
@@ -203,8 +248,9 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
       if(valor===null) return {ok:false,erros:[`Data inválida: ${campo.titulo}.`]};
       entradas[campo.chave]={tipo:'data',valor};
     } else {
-      if(!/^-?\d+(?:\.\d+)?$/.test(texto))return {ok:false,erros:[`Número inválido: ${campo.titulo}.`]};
-      const valor=Number(texto);
+      const numerico=texto.replace(',', '.');
+      if(!/^-?\d+(?:\.\d+)?$/.test(numerico))return {ok:false,erros:[`Número inválido: ${campo.titulo}.`]};
+      const valor=Number(numerico);
       if(!Number.isFinite(valor) || (campo.tipo==='inteiro'&&!Number.isInteger(valor)) ||
         (campo.minimo!==undefined && valor<campo.minimo) || (campo.maximo!==undefined && valor>campo.maximo))
         return {ok:false,erros:[`Valor fora dos limites: ${campo.titulo}.`]};
@@ -228,8 +274,10 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
         return {chave:s.chave,titulo:s.titulo,formato:s.formato,texto:formatarDataBR(iso),valor:iso};
       }
       return {chave:s.chave,titulo:s.titulo,formato:s.formato,
-        texto:s.formato==='semanas_dias'?diasParaSemanasDias(v.valor):String(Number(v.valor.toFixed(4))),
+        texto:s.formato==='semanas_dias'?diasParaSemanasDias(v.valor):formatarNumeroClinico(v.valor),
         valor:v.valor,unidade:s.unidade,
+        ...(s.formato==='numero' && encontrarFaixaReferencia(v.valor,s.chave,c.interpretacoes)
+          ? {interpretacao:encontrarFaixaReferencia(v.valor,s.chave,c.interpretacoes)} : {}),
         ...(s.alertaAcima!==undefined && v.valor>s.alertaAcima ? {alerta:'Resultado exige revisão clínica: acima do limite de atenção configurado.'}:{})};
     });
     return {ok:true,resultados};

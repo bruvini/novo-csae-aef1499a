@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, FlaskConical, CalendarDays } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { ConfiguracaoFormulaClinica, TermoFormula } from '@/domain/instrumentosClinicos/motores';
+import type { ReferenciaClinica } from '@/types/instrumentosClinicos';
+import EditorFaixasFormula from './EditorFaixasFormula';
 import { executarFormula, validarConfiguracaoFormula } from '@/domain/instrumentosClinicos/formulaNumericaTemporal';
 
 type E=ConfiguracaoFormulaClinica['entradas'][number];
 type P=ConfiguracaoFormulaClinica['parametros'][number];
 type S=ConfiguracaoFormulaClinica['saidas'][number];
-type Props={config:ConfiguracaoFormulaClinica;onChange:(c:ConfiguracaoFormulaClinica)=>void;modelo?:string};
+type Props={config:ConfiguracaoFormulaClinica;onChange:(c:ConfiguracaoFormulaClinica)=>void;modelo?:string;nhbs:ReferenciaClinica[]};
 const FORMULAS_PADRAO:Record<string,Record<string,string>>={
   ig_dum: {ig:'Dias corridos entre a DUM e a data de referência, exibidos em semanas e dias.',dpp:'Primeiro dia da DUM + 280 dias.'},
   ig_usg: {ig:'(Semanas do laudo × 7) + dias do laudo + dias transcorridos desde a USG.',dpp:'Data da USG + [280 − (semanas do laudo × 7 + dias do laudo)] dias.'},
@@ -122,12 +124,18 @@ function ExpressaoEditor({saida,config,onChange}:{saida:S;config:ConfiguracaoFor
     </div>}
   </div>;
 }
-export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
+export default function EditorFormulaNumerica({config,onChange,modelo,nhbs}:Props){
   const [respostas,setRespostas]=useState<Record<string,string>>({});
   const [simulado,setSimulado]=useState(false);
+  const resultadoRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{setRespostas({});setSimulado(false);},[modelo]);
   const valido=useMemo(()=>validarConfiguracaoFormula(config,modelo),[config,modelo]);
   const resultado=useMemo(()=>simulado?executarFormula(config,respostas,modelo):null,[simulado,config,respostas,modelo]);
+  useEffect(()=>{
+    if(!resultado)return;
+    const frame=requestAnimationFrame(()=>resultadoRef.current?.scrollIntoView({behavior:'smooth',block:'start'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[resultado]);
   const atual=(patch:Partial<ConfiguracaoFormulaClinica>)=>{setSimulado(false);onChange({...config,...patch});};
   const entradas=(fn:(it:E,i:number)=>E)=>atual({entradas:config.entradas.map(fn)});
   const params=(fn:(it:P,i:number)=>P)=>atual({parametros:config.parametros.map(fn)});
@@ -201,14 +209,15 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
         </div>}
       </div>)}
     </section>
+    <EditorFaixasFormula config={config} onChange={onChange} nhbs={nhbs}/>
     {config.restricoes?.length ? <div className="rounded-lg border border-amber-100 bg-amber-50/30 px-3 py-2 space-y-1"><p className="font-medium text-xs">Validações das entradas</p>{config.restricoes.map((r,i)=><p className="text-xs text-muted-foreground" key={i}>{r.mensagem}</p>)}</div> : null}
     <section className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
       <h3 className="flex gap-2 items-center font-semibold"><FlaskConical className="w-4 h-4"/> Simulador administrativo — sem dados de pacientes</h3>
       <p className="text-xs text-muted-foreground">Insira datas fictícias para conferir os resultados. Os valores não são salvos, nem enviados ao Firestore.</p>
       <div className="grid sm:grid-cols-2 gap-3">
         {config.entradas.map(entrada=><div key={entrada.chave}>
-          <Label>{entrada.titulo}</Label>
-          <Input aria-label={entrada.titulo} type={entrada.tipo==='data'?'date':'number'}
+          <Label>{entrada.titulo}{entrada.unidade?` (${entrada.unidade})`:''}</Label>
+          <Input aria-label={entrada.titulo} type={entrada.tipo==='data'?'date':'text'} inputMode={entrada.tipo==='data'?undefined:entrada.tipo==='inteiro'?'numeric':'decimal'}
             value={respostas[entrada.chave]??(entrada.chave==='data_referencia'?hojeLocal():'')}
             step={entrada.tipo==='inteiro'?'1':'any'}
             onChange={e=>{setSimulado(false);setRespostas(r=>({...r,[entrada.chave]:e.target.value}))}}/>
@@ -218,15 +227,23 @@ export default function EditorFormulaNumerica({config,onChange,modelo}:Props){
         <CalendarDays className="h-4 w-4 mr-2"/> Calcular exemplo
       </Button>
       {valido.length>0&&<p className="text-sm text-amber-800">Revise a configuração: {valido[0]}</p>}
+      <div ref={resultadoRef}>
       {resultado?.ok===false&&<p role="alert" className="rounded-md border border-red-200 p-3 text-sm text-red-700">{resultado.erros.join(' ')}</p>}
       {resultado?.ok&&<div className="space-y-2">
         {resultado.resultados.map(r=><div key={r.chave} className="rounded-lg bg-white border p-3">
           <p className="text-xs text-muted-foreground">{r.titulo}</p>
           <p className="text-lg font-semibold">{r.texto}{r.unidade?' '+r.unidade:''}</p>
+          {r.interpretacao&&<div className={`mt-2 rounded-md border px-3 py-2 ${r.interpretacao.sinalizacao==='normal'?'border-green-200 bg-green-50 text-green-900':r.interpretacao.sinalizacao==='alterado'?'border-red-200 bg-red-50 text-red-900':'border-amber-200 bg-amber-50 text-amber-900'}`}>
+            <p className="text-sm font-semibold">{r.interpretacao.titulo} · {r.interpretacao.sinalizacao==='normal'?'Normal':r.interpretacao.sinalizacao==='alterado'?'Alterado':'Atenção'}</p>
+            <p className="text-xs">{r.interpretacao.interpretacao}</p>
+            {!!r.interpretacao.nhbIds.length&&<p className="text-xs mt-1">NHBs sugeridas: {r.interpretacao.nhbIds.map(id=>nhbs.find(n=>n.id===id)?.tituloSubconjunto??'Não localizada').join(', ')}</p>}
+          </div>}
+          {!r.interpretacao&&r.formato==='numero'&&<p className="mt-1 text-xs text-muted-foreground">Nenhuma faixa de referência correspondente. Interpretar conforme contexto clínico.</p>}
           {r.alerta&&<p className="text-xs text-amber-700">{r.alerta}</p>}
         </div>)}
         <p className="text-xs text-muted-foreground">{modelo==='ig_comparar'?'As estimativas são comparadas sem escolher automaticamente o método válido. Avaliar qualidade e data da USG, confiabilidade da DUM e protocolo.':modelo==='ig_usg'?'A projeção da ultrassonografia não define automaticamente a melhor datação obstétrica.':modelo==='ig_dum'?'A datação pela DUM exige avaliação de sua confiabilidade e eventual confronto com exames.':'Resultado matemático simulado: interpretar conforme o protocolo e a avaliação clínica, sem atribuição automática de diagnósticos.'}</p>
       </div>}
+      </div>
     </section>
   </div>;
 }

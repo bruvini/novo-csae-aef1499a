@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dataUTC, executarFormula, validarConfiguracaoFormula } from './formulaNumericaTemporal';
+import { dataUTC, executarFormula, validarConfiguracaoFormula, validarFaixasReferencia, encontrarFaixaReferencia, formatarNumeroClinico } from './formulaNumericaTemporal';
 import { configuracaoIdadeGestacional, definicaoFormulaEmBranco, definicaoIdadeGestacional, modeloIdadeGestacionalJaExiste } from './modeloIdadeGestacional';
 import { validarInstrumento, pontuarInstrumento } from '@/utils/instrumentosClinicos';
 import { MODELOS_FORMULA, modelosFormulaDisponiveis, montarModeloFormulaClinica } from './modelosFormulaClinica';
@@ -159,7 +159,7 @@ test('Comparação DUM x USG: duas IG, duas DPP e diferença não decisória',()
 });
 test('IMC, relação cintura-estatura, PAM e pressão de pulso: somente resultado numérico',()=>{
  const cases=[
-  ['imc_adulto',{peso_kg:'81',altura_m:'1.8'},{imc:25}],
+  ['imc_adulto',{peso_kg:'81',altura_cm:'180'},{imc:25}],
   ['rce_adulto',{cintura_cm:'84',estatura_cm:'168'},{rce:0.5}],
   ['pam_estimada',{pas:'120',pad:'80'},{pam:280/3,pressao_pulso:40}],
  ] as const;
@@ -176,7 +176,7 @@ test('IMC, relação cintura-estatura, PAM e pressão de pulso: somente resultad
  const pam=montarModeloFormulaClinica('pam_estimada').configuracaoFormula!;
  assert.equal(executarFormula(pam,{pas:'80',pad:'120'},'pam_estimada').ok,false);
  const imc=montarModeloFormulaClinica('imc_adulto').configuracaoFormula!;
- assert.equal(executarFormula(imc,{peso_kg:'75',altura_m:'0'},'imc_adulto').ok,false);
+ assert.equal(executarFormula(imc,{peso_kg:'75',altura_cm:'0'},'imc_adulto').ok,false);
 });
 test('intervalo de datas corridas conta corretamente e impede ordem inválida',()=>{
  const c=montarModeloFormulaClinica('intervalo_dias').configuracaoFormula!;
@@ -184,4 +184,78 @@ test('intervalo de datas corridas conta corretamente e impede ordem inválida',(
  assert.equal(ok.ok,true);
  if(ok.ok)assert.equal(ok.resultados[0].valor,10);
  assert.equal(executarFormula(c,{data_inicio:'2026-02-01',data_referencia:'2026-01-11'},'intervalo_dias').ok,false);
+});
+
+test('IMC do adulto: mesma estatura em centímetros usada pela RCE e classificação nos limites exatos',()=>{
+ const imc=montarModeloFormulaClinica('imc_adulto').configuracaoFormula!;
+ assert.ok(imc.entradas.some(e=>e.chave==='altura_cm'&&e.unidade==='cm'));
+ const rce=montarModeloFormulaClinica('rce_adulto').configuracaoFormula!;
+ assert.ok(rce.entradas.some(e=>e.chave==='estatura_cm'&&e.unidade==='cm'));
+ const casos=[
+  [17.5,'Baixo peso','alterado'],
+  [18.5,'Eutrofia','normal'],
+  [24.999,'Eutrofia','normal'],
+  [25,'Sobrepeso','alterado'],
+  [29.999,'Sobrepeso','alterado'],
+  [30,'Obesidade grau I','alterado'],
+  [35,'Obesidade grau II','alterado'],
+  [40,'Obesidade grau III','alterado'],
+ ] as const;
+ for(const [valor,classe,sinal] of casos) {
+   const faixa=encontrarFaixaReferencia(valor,'imc',imc.interpretacoes);
+   assert.equal(faixa?.titulo,classe);
+   assert.equal(faixa?.sinalizacao,sinal);
+ }
+ const r=executarFormula(imc,{peso_kg:'84',altura_cm:'175'},'imc_adulto');
+ assert.equal(r.ok,true);
+ if(!r.ok)return;
+ assert.equal(r.resultados[0].valor,84*10000/(175*175));
+ assert.equal(r.resultados[0].texto,'27,43');
+ assert.equal(r.resultados[0].interpretacao?.titulo,'Sobrepeso');
+});
+test('RCEst: classifica 0,4 / 0,5 / 0,6 conforme NICE, sem arredondar para decidir',()=>{
+ const c=montarModeloFormulaClinica('rce_adulto').configuracaoFormula!;
+ assert.equal(encontrarFaixaReferencia(0.399999,'rce',c.interpretacoes)?.sinalizacao,'atencao');
+ assert.equal(encontrarFaixaReferencia(0.4,'rce',c.interpretacoes)?.sinalizacao,'normal');
+ assert.equal(encontrarFaixaReferencia(0.499999,'rce',c.interpretacoes)?.sinalizacao,'normal');
+ assert.equal(encontrarFaixaReferencia(0.5,'rce',c.interpretacoes)?.sinalizacao,'alterado');
+ assert.equal(encontrarFaixaReferencia(0.6,'rce',c.interpretacoes)?.titulo,'Adiposidade central elevada');
+ const r=executarFormula(c,{cintura_cm:'83,99',estatura_cm:'168'},'rce_adulto');
+ assert.equal(r.ok,true);
+ if(r.ok) {
+   assert.equal(r.resultados[0].texto,'0,50');
+   assert.equal(r.resultados[0].interpretacao?.sinalizacao,'normal','0,49994 não é 0,5 embora a exibição seja arredondada');
+ }
+});
+test('PAM e cálculos gestacionais permanecem sem normalidade automática quando não há limiar apropriado',()=>{
+ const c=montarModeloFormulaClinica('pam_estimada').configuracaoFormula!;
+ const r=executarFormula(c,{pas:'120',pad:'80'},'pam_estimada');
+ assert.equal(r.ok,true);
+ if(r.ok)assert.ok(r.resultados.every(x=>x.interpretacao===undefined));
+ const dum=montarModeloFormulaClinica('ig_dum').configuracaoFormula!;
+ assert.equal(dum.interpretacoes,undefined);
+ assert.equal(formatarNumeroClinico(93.3333),'93,33');
+});
+test('faixas numéricas: detectar interseção, título inválido, saída inexistente e intervalo invertido',()=>{
+ const c=montarModeloFormulaClinica('imc_adulto').configuracaoFormula!;
+ assert.deepEqual(validarFaixasReferencia(c),[]);
+ c.interpretacoes![1].minimo=18.4;
+ assert.ok(validarFaixasReferencia(c).some(e=>e.includes('sobrepostas')));
+ c.interpretacoes![1].minimo=18.5;
+ c.interpretacoes![1].maximo=18.5;
+ assert.ok(validarFaixasReferencia(c).some(e=>e.includes('limites')));
+ c.interpretacoes![1].maximo=25;
+ c.interpretacoes![1].chaveSaida='dpp';
+ assert.ok(validarFaixasReferencia(c).some(e=>e.includes('numérica')));
+});
+test('faixas são opcionais para novos modelos e instrumentos gestacionais legados',()=>{
+ const legado=montarModeloFormulaClinica('ig_dum').configuracaoFormula!;
+ assert.deepEqual(validarConfiguracaoFormula(legado,'ig_dum'),[]);
+ const c=montarModeloFormulaClinica('pam_estimada').configuracaoFormula!;
+ c.interpretacoes=[{id:'pam_teste',chaveSaida:'pam',minimo:60,maximo:100,
+   titulo:'Faixa meramente ilustrativa',interpretacao:'Simulação de parâmetro; revisar referência clínica.',sinalizacao:'atencao',nhbIds:[]}];
+ assert.deepEqual(validarFaixasReferencia(c),[]);
+ const result=executarFormula(c,{pas:'120',pad:'80'},'pam_estimada');
+ assert.equal(result.ok,true);
+ if(result.ok)assert.equal(result.resultados[0].interpretacao?.titulo,'Faixa meramente ilustrativa');
 });

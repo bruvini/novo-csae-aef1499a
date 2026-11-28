@@ -55,6 +55,8 @@ export type ConfiguracaoFormulaClinica = {
   versaoEsquema: 1;
   entradas: CampoDeEntradaClinica[];
   /** Regras declarativas de consistência entre campos, sem decisões clínicas automáticas. */
+  /** Faixas opcionais de interpretação para saídas numéricas; intervalos [mínimo, máximo). */
+  interpretacoes?: FaixaReferenciaFormula[];
   restricoes?: Array<
     | {tipo: 'data_ordenada'; inicio: string; fim: string; mensagem: string}
     | {tipo: 'numero_maior_igual'; maior: string; menor: string; mensagem: string}
@@ -70,6 +72,18 @@ export type ConfiguracaoFormulaClinica = {
     alertaAcima?: number;
     unidade?: string;
   }[];
+};
+
+/** Uma faixa interpreta o valor numérico original (sem arredondar) de uma saída do motor. */
+export type FaixaReferenciaFormula = {
+  id: string;
+  chaveSaida: string;
+  minimo?: number; // inclusivo; ausente = sem limite inferior
+  maximo?: number; // exclusivo; ausente = sem limite superior
+  titulo: string;
+  interpretacao: string;
+  sinalizacao: 'normal' | 'alterado' | 'atencao';
+  nhbIds: string[];
 };
 
 /** Contratos de expansão futura, além da fórmula já disponível. */
