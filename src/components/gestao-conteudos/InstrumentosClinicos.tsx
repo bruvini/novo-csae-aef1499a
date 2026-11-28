@@ -38,6 +38,7 @@ export default function InstrumentosClinicos() {
   const [nhbId,setNhbId]=useState('todos');
   const [estado,setEstado]=useState('todos');
   const [revisao,setRevisao]=useState('todos');
+  const [motor,setMotor]=useState('todos');
   const [mostrarHistorico,setMostrarHistorico]=useState(false);
   const [formOpen,setFormOpen]=useState(false);
   const [edicao,setEdicao]=useState<InstrumentoRegistro | null>(null);
@@ -64,8 +65,8 @@ export default function InstrumentosClinicos() {
   const maisRecentes=useMemo(()=>selecionarVersoesVisiveis(registros,estado,mostrarHistorico),[registros,estado,mostrarHistorico]);
   const filtrados=useMemo(()=>filtrarInstrumentos(maisRecentes,{
     busca, protocoloId:protocoloId==='todos'?'':protocoloId, nhbId:nhbId==='todos'?'':nhbId,
-    estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao,
-  }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao]);
+    estado:estado==='todos'?'':estado, revisao:revisao==='todos'?'':revisao, motor:motor==='todos'?'':motor,
+  }).sort((a,b)=>(b.atualizadoEm?.toMillis?.()??0)-(a.atualizadoEm?.toMillis?.()??0)),[maisRecentes,busca,protocoloId,nhbId,estado,revisao,motor]);
   async function abrirNovo(){
     if(abrindoNovo)return;
     setAbrindoNovo(true);
@@ -120,6 +121,7 @@ export default function InstrumentosClinicos() {
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-3"/>
           <Input className="pl-9 w-full" aria-label="Pesquisar instrumentos" placeholder="Buscar nome ou sigla" value={busca} onChange={e=>setBusca(e.target.value)}/>
         </div>
+        <div className="flex-[1_1_190px] min-w-[175px]"><Select value={motor} onValueChange={setMotor}><SelectTrigger aria-label="Filtrar por motor de cálculo"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="todos">Todos os motores</SelectItem>{CATALOGO_MOTORES.filter(m=>m.estado==='disponivel').map(m=><SelectItem key={m.id} value={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select></div>
         <div className="flex-[1_1_125px] min-w-[122px]">
           <Select value={protocoloId} onValueChange={setProtocoloId}>
             <SelectTrigger className="w-full" aria-label="Filtrar por protocolo"><SelectValue placeholder="Protocolo"/></SelectTrigger>
@@ -152,7 +154,7 @@ export default function InstrumentosClinicos() {
         <label className="flex h-10 items-center gap-2 px-1 text-sm whitespace-nowrap cursor-pointer shrink-0">
           <Checkbox checked={mostrarHistorico} onCheckedChange={v=>setMostrarHistorico(!!v)}/> Versões anteriores
         </label>
-        <Button variant="ghost" size="sm" className="shrink-0" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMostrarHistorico(false);}}>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={()=>{setBusca('');setProtocoloId('todos');setNhbId('todos');setEstado('todos');setRevisao('todos');setMotor('todos');setMostrarHistorico(false);}}>
           <FilterX className="w-4 h-4 mr-1"/> Limpar filtros
         </Button>
       </div>

@@ -183,13 +183,14 @@ export function revisarSituacao(data: string, agora = new Date()): 'em_dia' | 'p
 }
 export function filtrarInstrumentos(
   todos: InstrumentoRegistro[],
-  filtros: { busca: string; protocoloId: string; nhbId: string; estado: string; revisao: string },
+  filtros: { busca: string; protocoloId: string; nhbId: string; estado: string; revisao: string; motor?:string },
 ): InstrumentoRegistro[] {
   const busca = normalizar(filtros.busca);
   return todos.filter(item => {
     if (busca && !normalizar(`${item.titulo} ${item.sigla} ${item.descricao}`).includes(busca)) return false;
     if (filtros.protocoloId && !item.protocoloIds.includes(filtros.protocoloId)) return false;
     if (filtros.nhbId && ![...item.faixas.flatMap(f=>f.nhbIds),...(item.configuracaoFormula?.interpretacoes??[]).flatMap(f=>f.nhbIds),...nhbsClassificador(item.configuracaoClassificador),...nhbsTabela(item.configuracaoTabela)].includes(filtros.nhbId)) return false;
+    if (filtros.motor && item.tipoMotor!==filtros.motor) return false;
     if (filtros.estado && item.estado !== filtros.estado) return false;
     if (filtros.revisao && revisarSituacao(item.proximaRevisaoCientifica) !== filtros.revisao) return false;
     return true;

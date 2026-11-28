@@ -655,7 +655,7 @@ service cloud.firestore {
       let k = c.keys();
       return c is map
         && k.hasAll(['versaoEsquema','dimensoes','medida','linhas','semCorrespondencia'])
-        && k.hasOnly(['versaoEsquema','dimensoes','medida','linhas','semCorrespondencia'])
+        && k.hasOnly(['versaoEsquema','dimensoes','medida','linhas','semCorrespondencia','idadeAutomatica'])
         && c.versaoEsquema == 1
         && c.dimensoes is list && c.dimensoes.size() > 0 && c.dimensoes.size() <= 5
         && c.linhas is list && c.linhas.size() > 0 && c.linhas.size() <= 40
@@ -663,7 +663,8 @@ service cloud.firestore {
         && boundedString(m.titulo,1500) && boundedString(m.unidade,40)
         && m.casasDecimais is int && m.casasDecimais >= 0 && m.casasDecimais <= 3
         && m.minimo is number && m.maximo is number && m.minimo < m.maximo
-        && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0;
+        && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0
+        && (!('idadeAutomatica' in c) || (c.idadeAutomatica is map && c.idadeAutomatica.keys().hasOnly(['dimensao','faixas']) && boundedString(c.idadeAutomatica.dimensao,50) && c.idadeAutomatica.faixas is list && c.idadeAutomatica.faixas.size() > 0 && c.idadeAutomatica.faixas.size() <= 30));
     }
     function validInstrumentoClinico(data) {
       let k = data.keys();

@@ -15,7 +15,7 @@ import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFor
 import EditorFormulaNumerica from './EditorFormulaNumerica';
 import EditorClassificador from './EditorClassificador';
 import EditorTabelaReferencia from './EditorTabelaReferencia';
-import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
+import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, atualizarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
 import {nhbsTabela} from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarModeloClassificador, type IdModeloClassificador } from '@/domain/instrumentosClinicos/modelosClassificador';
 import { nhbsClassificador } from '@/domain/instrumentosClinicos/classificador';
@@ -255,6 +255,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             <p className="text-xs text-muted-foreground">Uma data de atualização antiga não implica instrumento desatualizado; somente prazos de revisão configurados recebem lembrete.</p>
           </section>
 
+          {edicao&&dados.tipoMotor==='tabela_referencia'&&['tabela_fr_pediatrica','tabela_anemia_infantil'].includes(dados.modeloOrigemId??'')&&!dados.configuracaoTabela?.idadeAutomatica&&<div className="rounded border border-teal-200 bg-teal-50 p-3 space-y-2"><p className="font-semibold text-sm">Modelo científico atualizado disponível</p><p className="text-xs">Carregar a atualização neste rascunho substitui as faixas, a interpretação e os vínculos NHB do modelo. Revise as sugestões, fontes e datas antes de publicar. A versão anterior permanece preservada.</p><Button type="button" variant="outline" onClick={()=>{if(window.confirm('Substituir a configuração e revisar novamente as NHBs neste rascunho?'))setDados(atualizarModeloTabela(dados));}}>Carregar atualização do modelo</Button></div>}
           {dados.tipoMotor==='questionario_pontuado'?<>
           <section className="space-y-3">
             <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
