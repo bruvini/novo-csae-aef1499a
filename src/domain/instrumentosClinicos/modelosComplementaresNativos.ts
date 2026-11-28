@@ -2,8 +2,8 @@ import type {InstrumentoDefinicao,TipoInstrumentoClinico,FaixaInterpretacao} fro
 import type {ConfiguracaoClassificador,CampoCriterio,CondicaoCriterio,RegraCriterio} from './classificador';
 import type {ConfiguracaoFormulaClinica,TermoFormula} from './motores';
 import {imagemApoio} from '@/utils/imagemInstrumento';
-import {METAS_LDL_PADRAO} from './modelosGuiados';
-const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica'};
+import {METAS_LDL_PADRAO,modeloGuiado} from './modelosGuiados';
+const motores:Record<string,TipoInstrumentoClinico>={guiado_evn_dor:'questionario_pontuado',guiado_faces_dor:'questionario_pontuado',guiado_mowlem:'classificador_criterios',guiado_scq:'formula_numerica',guiado_cockcroft_gault:'formula_numerica',guiado_ckd_epi_2021:'formula_numerica',guiado_itb:'formula_numerica',guiado_kramer:'classificador_criterios',guiado_ldl_friedewald:'formula_numerica',guiado_glasgow_adulto:'questionario_pontuado',guiado_glasgow_pediatrico:'questionario_pontuado',guiado_push:'questionario_pontuado'};
 export function motorComplementarNativo(id?:string){return id?motores[id]:undefined;}
 export function podeConverterComplementar(d:InstrumentoDefinicao){return !!d.configuracaoGuiada&&motorComplementarNativo(d.modeloOrigemId)===d.tipoMotor;}
 const op=(campo:string,valor:string):CondicaoCriterio=>({campo,operador:'igual',valor});
@@ -79,6 +79,47 @@ function ldl(d:InstrumentoDefinicao,nhb:string[]):ConfiguracaoFormulaClinica{
  ]};
 }
 
+
+export const ehEscoreComposto=(id?:string)=>['guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push'].includes(id??'');
+const pts=(chave:string,opcoes:{valor:string;titulo:string}[]):TermoFormula=>({tipo:'valor_opcao',chave,valores:opcoes.map(o=>({opcao:o.valor==='nt'?'nt':'p'+o.valor,valor:o.valor==='nt'?null:Number(o.valor)}))});
+function glasgow(d:InstrumentoDefinicao,nhb:string[]):ConfiguracaoFormulaClinica{
+ const campos=modeloGuiado(d.modeloOrigemId)!.entradas;
+ const entradas=campos.map(c=>escolha(c.id,c.titulo,(c.opcoes??[]).map(o=>[o.valor==='nt'?'nt':'p'+o.valor,o.titulo])));
+ const cond=(id:string)=>({campo:id,valores:entradas.find(e=>e.chave===id)!.opcoes!.filter(o=>o.valor!=='nt').map(o=>o.valor)});
+ const soma=()=>calc('somar',...campos.slice(0,3).map(c=>pts(c.id,c.opcoes!)));
+ const guard={...cond('ocular'),tambem:[cond('verbal'),cond('motora')]};
+ return {versaoEsquema:1,entradas,parametros:[],saidas:[
+ ...campos.map(c=>({chave:'pontos_'+c.id,titulo:c.titulo,formato:'numero' as const,unidade:'pontos',expressao:pts(c.id,c.opcoes!),quando:cond(c.id),mensagemNaoAplicavel:c.titulo+': não testável (NT).'})),
+ {chave:'gcs',titulo:'GCS total',formato:'numero',unidade:'pontos / 15',minimo:3,maximo:15,expressao:soma(),quando:guard,mensagemNaoAplicavel:'GCS total não calculável: um ou mais componentes NT. Registre o motivo e avalie clinicamente.'},
+ {chave:'gcsp',titulo:'GCS-P (GCS − PRS)',formato:'numero',unidade:'pontos / 15',minimo:1,maximo:15,expressao:calc('subtrair',soma(),pts('pupilas',campos[3].opcoes!)),quando:{...guard,tambem:[...guard.tambem,cond('pupilas')]},mensagemNaoAplicavel:'GCS-P não calculável: componente GCS ou pupila NT.'}
+ ],interpretacoes:[{id:'gcs_reduzido',chaveSaida:'gcs',minimo:3,maximo:15,titulo:'GCS abaixo de 15',interpretacao:'Avaliar componentes, nível habitual, fatores de interferência, deterioração e necessidade de atendimento. Não classificar gravidade do trauma pelo total isolado.',sinalizacao:'atencao',nhbIds:nhb},{id:'gcs_maximo',chaveSaida:'gcs',minimo:15,maximo:15,incluiMaximo:true,titulo:'Pontuação máxima da GCS',interpretacao:'Não exclui doença neurológica ou deterioração; acompanhar contexto e componentes.',sinalizacao:'normal',nhbIds:[]},{id:'prs_alterado',chaveSaida:'pontos_pupilas',minimo:1,maximo:2,incluiMaximo:true,titulo:'Reatividade pupilar alterada',interpretacao:'Avaliar reatividade, interferências, assimetria e evolução clínica.',sinalizacao:'atencao',nhbIds:nhb}]};
+}
+function push(d:InstrumentoDefinicao,nhb:string[]):ConfiguracaoFormulaClinica{
+ const campos=modeloGuiado(d.modeloOrigemId)!.entradas;
+ const ex=campos.find(c=>c.id==='exsudato')!,te=campos.find(c=>c.id==='tecido')!;
+ const opcoes=(c:typeof ex)=>escolha(c.id,c.titulo,c.opcoes!.map(o=>['p'+o.valor,o.titulo]));
+ const area=calc('multiplicar',inp('comprimento'),inp('largura'));
+ const areaPts:TermoFormula={tipo:'tabela_numerica',entrada:{tipo:'valor_saida',chave:'area'},faixas:[
+ {minimo:0,maximo:0,incluiMaximo:true,valor:0},{minimo:0,maximo:.3,incluiMinimo:false,valor:1},
+ ...[[.3,.65,2],[.65,1.05,3],[1.05,2.05,4],[2.05,3.05,5],[3.05,4.05,6],[4.05,8.05,7],[8.05,12.05,8],[12.05,24.05,9]].map(([minimo,maximo,valor])=>({minimo,maximo,valor})),{minimo:24.05,valor:10}]};
+ return {versaoEsquema:1,entradas:[num('comprimento','Maior comprimento',0,100,'cm'),num('largura','Maior largura',0,100,'cm'),opcoes(ex),opcoes(te)],parametros:[],restricoes:[
+ {tipo:'implica',se:{campo:'comprimento',operador:'igual',valor:0},exigir:{campo:'largura',operador:'igual',valor:0},mensagem:'Para ferida fechada, ambas as medidas devem ser zero.'},
+ {tipo:'implica',se:{campo:'largura',operador:'igual',valor:0},exigir:{campo:'comprimento',operador:'igual',valor:0},mensagem:'Medidas incompatíveis; revise comprimento e largura.'},
+ {tipo:'implica',se:{campo:'comprimento',operador:'igual',valor:0},exigir:{campo:'tecido',operador:'igual',valor:'p0'},mensagem:'Área zero exige tecido registrado como ferida fechada.'},
+ {tipo:'implica',se:{campo:'comprimento',operador:'igual',valor:0},exigir:{campo:'exsudato',operador:'igual',valor:'p0'},mensagem:'Ferida fechada deve ter exsudato ausente.'},
+ {tipo:'implica',se:{campo:'comprimento',operador:'maior',valor:0},exigir:{campo:'tecido',operador:'diferente',valor:'p0'},mensagem:'Área positiva não é compatível com ferida fechada.'}
+ ],saidas:[
+ {chave:'area',titulo:'Área bruta',formato:'numero',unidade:'cm²',minimo:0,expressao:area},
+ {chave:'pontos_area',titulo:'Subescore da área',formato:'numero',unidade:'pontos',minimo:0,maximo:10,expressao:areaPts},
+ {chave:'pontos_exsudato',titulo:'Subescore exsudato',formato:'numero',unidade:'pontos',minimo:0,maximo:3,expressao:pts('exsudato',ex.opcoes!)},
+ {chave:'pontos_tecido',titulo:'Subescore tecido',formato:'numero',unidade:'pontos',minimo:0,maximo:4,expressao:pts('tecido',te.opcoes!)},
+ {chave:'push_total',titulo:'PUSH total',formato:'numero',unidade:'pontos / 17',minimo:0,maximo:17,expressao:calc('somar',...['pontos_area','pontos_exsudato','pontos_tecido'].map(chave=>({tipo:'valor_saida' as const,chave})))}
+ ],interpretacoes:[
+ {id:'push_zero',chaveSaida:'push_total',minimo:0,maximo:0,incluiMaximo:true,titulo:'PUSH 0 — ferida registrada como fechada',interpretacao:'Confirmar fechamento e acompanhar conforme contexto. Não equivale à ausência de risco de recorrência.',sinalizacao:'normal',nhbIds:[]},
+ {id:'push_positivo',chaveSaida:'push_total',minimo:0,incluiMinimo:false,maximo:17,incluiMaximo:true,titulo:'PUSH positivo — acompanhar trajetória',interpretacao:'Comparar com medições anteriores da mesma ferida. O escore não cria categorias de gravidade; avaliar tecidos, exsudato e área e planejar cuidado.',sinalizacao:'atencao',nhbIds:nhb}
+ ]};
+}
+
 /** Conversão explícita no rascunho: conserva identidade, fontes, vínculos e metadados.
  * Não altera registros publicados nem muda o motor nominal. */
 export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoDefinicao{
@@ -98,6 +139,8 @@ export function converterComplementarNativo(d:InstrumentoDefinicao):InstrumentoD
  case 'guiado_ckd_epi_2021':return {...comum,configuracaoFormula:renal(true,nhb)};
  case 'guiado_itb':return {...comum,configuracaoFormula:itb(nhb)};
  case 'guiado_kramer':return {...comum,configuracaoClassificador:kramer(nhb)};
+ case 'guiado_glasgow_adulto':case 'guiado_glasgow_pediatrico':return {...comum,configuracaoFormula:glasgow(d,nhb)};
+ case 'guiado_push':return {...comum,instrucoes:comum.instrucoes+' A tabela usa limiares contínuos equivalentes ao arredondamento ao décimo (0,65, 1,05 etc.); validar esta convenção antes de uso clínico.',configuracaoFormula:push(d,nhb)};
  case 'guiado_ldl_friedewald':return {...comum,instrucoes:'CT, HDL e TG em mg/dL. Friedewald não aplicável com TG ≥400 mg/dL. Informe o risco cardiovascular previamente estratificado; se desconhecido, apenas LDL será calculado, sem atribuir meta. Revise metas por risco conforme SBC 2025; a redução percentual do LDL basal e o contexto são avaliados separadamente. A diretriz prefere Martin/Hopkins.',configuracaoFormula:ldl(d,nhb)};
  default:return d;
  }

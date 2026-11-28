@@ -279,7 +279,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           {podeAtualizarGuiado(dados.configuracaoGuiada)&&<div className="rounded border border-indigo-200 bg-indigo-50 p-3 space-y-2"><p className="font-semibold text-sm">Atualização do método clínico disponível</p><p className="text-xs">Carregar a versão 2 preserva NHBs e protocolos; atualiza título, fontes, parâmetros e simulador. Revise antes de publicar.</p><Button type="button" variant="outline" onClick={()=>setDados(atualizarModeloGuiado(dados))}>Carregar atualização do modelo</Button></div>}
           {podeConverterComplementar(dados)&&<div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2"><p className="font-semibold text-sm">Editor parametrizável disponível</p><p className="text-xs">Converter este rascunho para o motor original. Preserva título, fontes, protocolos, imagem e NHBs; confira as novas perguntas, regras e faixas antes de publicar.</p><Button type="button" variant="outline" onClick={()=>setDados(converterComplementarNativo(dados))}>Carregar modelo parametrizável</Button></div>}
           <ImagemApoioInstrumento url={imagemApoio(dados)}/>
-          {dados.configuracaoGuiada?<EditorModeloGuiado config={dados.configuracaoGuiada} motor={dados.tipoMotor} onChange={v=>atualizar('configuracaoGuiada',v)} nhbs={nhbs}/>:dados.tipoMotor==='questionario_pontuado'?<>
+          {dados.configuracaoGuiada?<EditorModeloGuiado config={dados.configuracaoGuiada} motor={dados.tipoMotor} onChange={v=>atualizar('configuracaoGuiada',v)} nhbs={nhbs}/>:dados.tipoMotor==='questionario_pontuado'&&!dados.configuracaoFormula?<>
           <section className="space-y-3">
             <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
               <h3 className="font-semibold">4. Perguntas e alternativas</h3>
@@ -345,7 +345,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
           <PainelTeste instrumento={dados} nhbs={nhbs}/>
           </>:dados.configuracaoFormula?
             <EditorFormulaNumerica config={dados.configuracaoFormula}
-              modelo={motorComplementarNativo(dados.modeloOrigemId)==='formula_numerica'?undefined:dados.modeloOrigemId}
+              modelo={motorComplementarNativo(dados.modeloOrigemId)?undefined:dados.modeloOrigemId}
               nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
             :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:dados.configuracaoTabela?<EditorTabelaReferencia config={dados.configuracaoTabela} onChange={v=>atualizar('configuracaoTabela',v)} nhbs={nhbs}/>:dados.configuracaoCurva?<EditorCurvaOMS config={dados.configuracaoCurva} onChange={v=>atualizar('configuracaoCurva',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}

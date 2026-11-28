@@ -4,7 +4,7 @@ type Saida = ConfiguracaoFormulaClinica['saidas'][number];
 type TipoValor = 'numero' | 'data';
 type Valor = { tipo: 'numero'; valor: number } | { tipo: 'data'; valor: number };
 type Resposta = { chave: string; titulo: string; formato: Saida['formato']; texto: string; valor: number | string; unidade?: string; alerta?: string; interpretacao?: FaixaReferenciaFormula };
-export type ResultadoFormula = { ok: true; resultados: Resposta[] } | { ok: false; erros: string[] };
+export type ResultadoFormula = { ok: true; resultados: Resposta[]; avisos?:string[] } | { ok: false; erros: string[] };
 
 const MS_DIA = 24 * 60 * 60 * 1000;
 const CHAVE = /^[a-z][a-z0-9_]{0,39}$/;
@@ -51,13 +51,21 @@ function validarExpressao(expr: TermoFormula, config: ConfiguracaoFormulaClinica
     if(!referenciaValida(expr.chave,config,'parametro')) erros.push('Parâmetro numérico não localizado.');
     return {tipo:'numero',erros};
   }
+  if(expr.tipo==='tabela_numerica'){
+    const entrada=validarExpressao(expr.entrada,config,profundidade+1);erros.push(...entrada.erros);
+    if(entrada.tipo!=='numero'||!Array.isArray(expr.faixas)||!expr.faixas.length||expr.faixas.length>40)return {tipo:'numero',erros:[...erros,'Tabela numérica inválida.']};
+    const antes=(a:typeof expr.faixas[number],b:typeof expr.faixas[number])=>a.maximo!==undefined&&b.minimo!==undefined&&(a.maximo<b.minimo||a.maximo===b.minimo&&!(a.incluiMaximo===true&&b.incluiMinimo!==false));
+    for(const f of expr.faixas){if(!Number.isFinite(f.valor)||Math.abs(f.valor)>1e6||f.minimo!==undefined&&!Number.isFinite(f.minimo)||f.maximo!==undefined&&!Number.isFinite(f.maximo)||f.minimo!==undefined&&f.maximo!==undefined&&(f.minimo>f.maximo||f.minimo===f.maximo&&!(f.incluiMinimo!==false&&f.incluiMaximo===true)))erros.push('Faixa da tabela numérica inválida.');}
+    for(let i=0;i<expr.faixas.length;i++)for(let j=i+1;j<expr.faixas.length;j++)if(!antes(expr.faixas[i],expr.faixas[j])&&!antes(expr.faixas[j],expr.faixas[i]))erros.push('Faixas da tabela numérica sobrepostas.');
+    return {tipo:'numero',erros};
+  }
   if(expr.tipo==='valor_saida') {
     if(!config.saidas.some(s=>s.chave===expr.chave&&s.formato==='numero'))erros.push('Referencie apenas uma saída numérica anterior.');
     return {tipo:'numero',erros};
   }
   if(expr.tipo==='valor_opcao') {
     const campo=config.entradas.find(e=>e.chave===expr.chave&&e.tipo==='opcao');
-    if(!campo||!Array.isArray(expr.valores)||expr.valores.length!==campo.opcoes?.length||new Set(expr.valores.map(v=>v.opcao)).size!==expr.valores.length||expr.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v.opcao)||!Number.isFinite(v.valor)||Math.abs(v.valor)>1_000_000))erros.push('Mapeamento numérico de alternativas inválido.');
+    if(!campo||!Array.isArray(expr.valores)||expr.valores.length!==campo.opcoes?.length||new Set(expr.valores.map(v=>v.opcao)).size!==expr.valores.length||expr.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v.opcao)||v.valor!==null&&(!Number.isFinite(v.valor)||Math.abs(v.valor)>1_000_000)))erros.push('Mapeamento numérico de alternativas inválido.');
     return {tipo:'numero',erros};
   }
   if(expr.tipo==='diferenca_dias') {
@@ -142,6 +150,11 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
           erros.push('A restrição de números referencia campos inexistentes.');
       } else if(restricao.tipo==='opcao_igual') {
         if(!c.entradas.some(e=>e.chave===restricao.campo&&e.tipo==='opcao'&&e.opcoes?.some(o=>o.valor===restricao.valor)))erros.push('Restrição de alternativa inválida.');
+      } else if(restricao.tipo==='implica'){
+        for(const k of [restricao.se,restricao.exigir]){
+          const e=c.entradas.find(e=>e.chave===k?.campo);
+          if(!e||!['igual','diferente','maior'].includes(k.operador)||!(e.tipo==='opcao'?typeof k.valor==='string'&&k.operador!=='maior'&&e.opcoes?.some(o=>o.valor===k.valor):['numero','inteiro'].includes(e.tipo)&&typeof k.valor==='number'&&Number.isFinite(k.valor)))erros.push('Condição de consistência inválida.');
+        }
       } else erros.push('Tipo de restrição não reconhecido.');
     }
   }
@@ -165,7 +178,11 @@ export function validarConfiguracaoFormula(c: ConfiguracaoFormulaClinica | undef
       erros.push('Parâmetro numérico ou unidade inválidos.');
   }
   for(const [indice,saida] of c.saidas.entries()) {
-    if(saida.quando!==undefined){const campo=c.entradas.find(e=>e.chave===saida.quando?.campo&&e.tipo==='opcao');if(!campo||!Array.isArray(saida.quando.valores)||!saida.quando.valores.length||new Set(saida.quando.valores).size!==saida.quando.valores.length||saida.quando.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v)))erros.push('Condição de saída inválida.');}
+    if(saida.quando!==undefined){
+      if(saida.quando.tambem!==undefined&&(!Array.isArray(saida.quando.tambem)||saida.quando.tambem.length>11))erros.push('Condições de saída inválidas.');
+      else {const condicoes=[saida.quando,...(saida.quando.tambem??[])];if(new Set(condicoes.map(k=>k.campo)).size!==condicoes.length)erros.push('Condição de saída duplicada.');for(const k of condicoes){const campo=c.entradas.find(e=>e.chave===k.campo&&e.tipo==='opcao');if(!campo||!Array.isArray(k.valores)||!k.valores.length||new Set(k.valores).size!==k.valores.length||k.valores.some(v=>!campo.opcoes?.some(o=>o.valor===v)))erros.push('Condição de saída inválida.');}}
+    }
+    if(saida.mensagemNaoAplicavel!==undefined&&(!saida.mensagemNaoAplicavel.trim()||saida.mensagemNaoAplicavel.length>500))erros.push('Mensagem de saída não aplicável inválida.');
     if(!['numero','semanas_dias','data'].includes(saida.formato)) erros.push('Formato de saída não reconhecido.');
     const aval=validarExpressao(saida.expressao,{...c,saidas:c.saidas.slice(0,indice).filter(s=>!s.quando||JSON.stringify(s.quando)===JSON.stringify(saida.quando))});
     erros.push(...aval.erros);
@@ -228,7 +245,8 @@ function calcularExpressao(expr:TermoFormula,inputs:Record<string,Valor>,params:
   if(expr.tipo==='constante') return {tipo:'numero',valor:expr.valor};
   if(expr.tipo==='entrada_numerica'||expr.tipo==='valor_saida') {const v=inputs[expr.chave];if(!v)throw Error('Valor de entrada ou saída indisponível.');return v;}
   if(expr.tipo==='parametro_numerico') return {tipo:'numero',valor:params.get(expr.chave)!};
-  if(expr.tipo==='valor_opcao') {const v=expr.valores.find(v=>v.opcao===opcoes[expr.chave]);if(!v)throw Error('Alternativa sem valor numérico.');return {tipo:'numero',valor:v.valor};}
+  if(expr.tipo==='valor_opcao') {const v=expr.valores.find(v=>v.opcao===opcoes[expr.chave]);if(!v||v.valor===null)throw Error('Alternativa não testável: resultado numérico indisponível.');return {tipo:'numero',valor:v.valor};}
+  if(expr.tipo==='tabela_numerica'){const v=calcularExpressao(expr.entrada,inputs,params,opcoes,profundidade+1).valor;const f=expr.faixas.find(f=>(f.minimo===undefined||v>f.minimo||v===f.minimo&&f.incluiMinimo!==false)&&(f.maximo===undefined||v<f.maximo||v===f.maximo&&f.incluiMaximo===true));if(!f)throw Error('Sem correspondência na tabela numérica.');return {tipo:'numero',valor:f.valor};}
   if(expr.tipo==='diferenca_dias') return {tipo:'numero',valor:(inputs[expr.fim].valor-inputs[expr.inicio].valor)/MS_DIA};
   if(expr.tipo==='adicionar_dias') {
     const dias=calcularExpressao(expr.dias,inputs,params,opcoes,profundidade+1);
@@ -275,14 +293,18 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
       entradas[campo.chave]={tipo:'numero',valor};
     }
   }
+  const comparar=(k:import('./motores').ComparacaoFormula)=>{const v=typeof k.valor==='number'?entradas[k.campo]?.valor:opcoes[k.campo];return k.operador==='igual'?v===k.valor:k.operador==='diferente'?v!==k.valor:typeof v==='number'&&typeof k.valor==='number'&&v>k.valor;};
   for(const restricao of c.restricoes??[]) {
+    if(restricao.tipo==='implica'&&comparar(restricao.se)&&!comparar(restricao.exigir))return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='opcao_igual'&&opcoes[restricao.campo]!==restricao.valor)return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='data_ordenada' && entradas[restricao.inicio].valor>entradas[restricao.fim].valor) return {ok:false,erros:[restricao.mensagem]};
     if(restricao.tipo==='numero_maior_igual' && entradas[restricao.maior].valor<entradas[restricao.menor].valor) return {ok:false,erros:[restricao.mensagem]};
   }
   const parametros=new Map(c.parametros.map(p=>[p.chave,p.valor]));
   try {
-    const resultados:Resposta[]=c.saidas.filter(s=>!s.quando||s.quando.valores.includes(opcoes[s.quando.campo])).map(s=>{
+    const aplicavel=(s:Saida)=>!s.quando||[s.quando,...(s.quando.tambem??[])].every(k=>k.valores.includes(opcoes[k.campo]));
+    const avisos=c.saidas.filter(s=>!aplicavel(s)&&s.mensagemNaoAplicavel).map(s=>s.mensagemNaoAplicavel!);
+    const resultados:Resposta[]=c.saidas.filter(aplicavel).map(s=>{
       const v=calcularExpressao(s.expressao,entradas,parametros,opcoes);
       if(s.formato==='numero')entradas[s.chave]=v;
       if(s.formato==='semanas_dias' && (!Number.isInteger(v.valor) || v.valor<0)) throw new Error('A idade gestacional não pode ser negativa.');
@@ -300,7 +322,7 @@ export function executarFormula(c:ConfiguracaoFormulaClinica, respostas:Record<s
           ? {interpretacao:encontrarFaixaReferencia(v.valor,s.chave,c.interpretacoes)} : {}),
         ...(s.alertaAcima!==undefined && v.valor>s.alertaAcima ? {alerta:'Resultado exige revisão clínica: acima do limite de atenção configurado.'}:{})};
     });
-    return {ok:true,resultados};
+    return {ok:true,resultados,...(avisos.length?{avisos}: {})};
   } catch(e) {
     return {ok:false,erros:[e instanceof Error?e.message:'Não foi possível calcular.']};
   }

@@ -61,6 +61,7 @@ export type ConfiguracaoFormulaClinica = {
     | {tipo: 'data_ordenada'; inicio: string; fim: string; mensagem: string}
     | {tipo: 'numero_maior_igual'; maior: string; menor: string; mensagem: string}
     | {tipo: 'opcao_igual'; campo: string; valor: string; mensagem: string}
+    | {tipo: 'implica'; se: ComparacaoFormula; exigir: ComparacaoFormula; mensagem: string}
   >;
   parametros: { chave: string; titulo: string; valor: number; unidade: string }[];
   saidas: {
@@ -72,7 +73,8 @@ export type ConfiguracaoFormulaClinica = {
     maximo?: number;
     alertaAcima?: number;
     /** Saída aplicável somente a alternativas selecionadas. */
-    quando?: {campo:string;valores:string[]};
+    quando?: {campo:string;valores:string[];tambem?:{campo:string;valores:string[]}[]};
+    mensagemNaoAplicavel?: string;
     unidade?: string;
   }[];
 };
@@ -105,12 +107,14 @@ export type CampoDeEntradaClinica = {
 };
 
 /** AST de operações declarativas autorizadas; não são expressões JavaScript. */
+export type ComparacaoFormula={campo:string;operador:'igual'|'diferente'|'maior';valor:string|number};
 export type TermoFormula =
   | {tipo: 'constante'; valor: number}
   | {tipo: 'entrada_numerica'; chave: string}
   | {tipo: 'parametro_numerico'; chave: string}
-  | {tipo: 'valor_opcao'; chave: string; valores: {opcao:string; valor:number}[]}
+  | {tipo: 'valor_opcao'; chave: string; valores: {opcao:string; valor:number|null}[]}
   | {tipo: 'valor_saida'; chave: string}
+  | {tipo:'tabela_numerica'; entrada:TermoFormula; faixas:{minimo?:number;maximo?:number;incluiMinimo?:boolean;incluiMaximo?:boolean;valor:number}[]}
   | {tipo: 'operacao'; operador: 'somar' | 'subtrair' | 'multiplicar' | 'dividir' | 'minimo' | 'maximo' | 'potencia'; termos: TermoFormula[]}
   | {tipo: 'diferenca_dias'; inicio: string; fim: string}
   | {tipo: 'adicionar_dias'; data: string; dias: TermoFormula};

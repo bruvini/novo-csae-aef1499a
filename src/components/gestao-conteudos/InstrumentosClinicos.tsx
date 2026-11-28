@@ -261,7 +261,7 @@ export default function InstrumentosClinicos() {
             <div className="rounded-md border p-3"><strong>Entradas clínicas</strong>{visualizacao.configuracaoClassificador.entradas.map(e=><p key={e.chave}>{e.titulo} · {e.tipo}{e.tipo==='numero'?' ('+e.unidade+')':''}</p>)}</div>
             <div className="rounded-md border p-3 space-y-2"><strong>Regras e prioridades</strong>{[...visualizacao.configuracaoClassificador.regras].sort((a,b)=>a.prioridade-b.prioridade).map(r=><div key={r.id} className="rounded bg-slate-50 p-2"><p className="font-semibold">{r.prioridade}. {r.resultado.titulo} · {r.modo==='todos'?'E':'OU'}</p>{r.condicoes.map((c,i)=>{const campo=visualizacao.configuracaoClassificador?.entradas.find(e=>e.chave===c.campo);return <p key={i} className="text-xs">{campo?.titulo??c.campo} · {c.operador.replace(/_/g,' ')} · {campo?.tipo==='opcao'?campo.opcoes.find(o=>o.valor===c.valor)?.titulo??String(c.valor):typeof c.valor==='boolean'?(c.valor?'Sim':'Não'):String(c.valor)}</p>})}<p>{r.resultado.interpretacao}</p><p className="text-xs">Sinalização: {r.resultado.sinalizacao} · NHBs: {obterNomes(r.resultado.nhbIds,nhbs).join(', ')||'Nenhuma'}</p></div>)}</div>
             <p className="text-xs text-muted-foreground">Sem correspondência: {visualizacao.configuracaoClassificador.semCorrespondencia}</p>
-          </div>:visualizacao.tipoMotor==='formula_numerica' && visualizacao.configuracaoFormula ?
+          </div>:visualizacao.configuracaoFormula ?
             <div className="space-y-3">
               <div className="rounded-md border p-3 space-y-2">
                 <strong>Entradas</strong>

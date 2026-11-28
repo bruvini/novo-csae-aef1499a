@@ -27,7 +27,7 @@ test('apenas v1 cardiovascular é elegível; NHBs e protocolos permanecem',()=>{
  const p=registro('hearts','guiado_hearts_externo');assert.equal(planejarMigracaoModelos([p]).length,0);
  const v1={...p,configuracaoGuiada:{versaoEsquema:1 as const,metodo:'guiado_hearts_externo',nhbIds:['n']}};
  const [i]=planejarMigracaoModelos([v1]);assert.equal(i.tipo,'cardiovascular_v2');assert.equal(i.definicao?.configuracaoGuiada?.versaoEsquema,2);assert.deepEqual(i.definicao?.configuracaoGuiada?.nhbIds,['n']);
- assert.equal(planejarMigracaoModelos([registro('gcs','guiado_glasgow_adulto')]).length,0);
+ assert.equal(planejarMigracaoModelos([registro('gcs','guiado_glasgow_adulto')])[0].tipo,'nativo');
 });
 
 import {executarFormula} from './formulaNumericaTemporal';
@@ -51,7 +51,7 @@ test('novos modelos renais e ITB usam fórmulas nativas e limites exatos; Kramer
 });
 
 import {coberturaModelosComplementares} from './migracaoModelos';
-test('inventário dos 17 modelos não confunde atualização cardiovascular com conversão',()=>{const evn=registro('evn','guiado_evn_dor'),ldl=registro('ldl','guiado_ldl_friedewald'),gcs=registro('gcs','guiado_glasgow_adulto');const nova={...draft(evn),...converterComplementarNativo(definicaoDaVersao(evn)),configuracaoGuiada:undefined};const lista=coberturaModelosComplementares([evn,nova,ldl,gcs]);assert.equal(lista.length,17);assert.equal(lista.find(c=>c.id==='guiado_evn_dor')?.situacao,'parametrizavel');assert.equal(lista.find(c=>c.id==='guiado_ldl_friedewald')?.situacao,'disponivel');assert.equal(lista.find(c=>c.id==='guiado_glasgow_adulto')?.situacao,'pendente');assert.equal(lista.find(c=>c.id==='guiado_kramer')?.situacao,'nao_cadastrado');});
+test('inventário dos 17 modelos não confunde atualização cardiovascular com conversão',()=>{const evn=registro('evn','guiado_evn_dor'),ldl=registro('ldl','guiado_ldl_friedewald'),gcs=registro('gcs','guiado_glasgow_adulto');const nova={...draft(evn),...converterComplementarNativo(definicaoDaVersao(evn)),configuracaoGuiada:undefined};const lista=coberturaModelosComplementares([evn,nova,ldl,gcs]);assert.equal(lista.length,17);assert.equal(lista.find(c=>c.id==='guiado_evn_dor')?.situacao,'parametrizavel');assert.equal(lista.find(c=>c.id==='guiado_ldl_friedewald')?.situacao,'disponivel');assert.equal(lista.find(c=>c.id==='guiado_glasgow_adulto')?.situacao,'disponivel');assert.equal(lista.find(c=>c.id==='guiado_kramer')?.situacao,'nao_cadastrado');});
 
 test('LDL nativo mantém metas personalizadas, não inventa risco e bloqueia TG 400',()=>{
  const p=registro('ldl','guiado_ldl_friedewald');p.configuracaoGuiada!.metasLDL={baixo:115,intermediario:100,alto:75,muito_alto:50,extremo:40};
@@ -61,4 +61,18 @@ test('LDL nativo mantém metas personalizadas, não inventa risco e bloqueia TG 
  const r=executarFormula(c,e);assert.ok(r.ok);if(r.ok){assert.equal(r.resultados[0].valor,75);assert.equal(r.resultados[1].valor,75);assert.equal(r.resultados[2].interpretacao?.titulo,'Meta absoluta não atingida');}
  const incerto=executarFormula(c,{...e,risco_cv:'incerto'});assert.ok(incerto.ok);if(incerto.ok)assert.equal(incerto.resultados.length,1);
  assert.equal(executarFormula(c,{...e,tg:'400'}).ok,false);
+});
+
+test('escores compostos nativos: Glasgow NT independente e PUSH automático',()=>{
+ for(const id of ['glasgow_adulto','glasgow_pediatrico']){
+ const [i]=planejarMigracaoModelos([registro(id,'guiado_'+id)]);assert.equal(i.acao,'criar',i.motivo);const c=i.definicao!.configuracaoFormula!;
+ const e={ocular:'p4',verbal:'p5',motora:'p6',pupilas:'p2'};
+ const r=executarFormula(c,e);assert.ok(r.ok);if(r.ok){assert.equal(r.resultados.find(s=>s.chave==='gcs')?.valor,15);assert.equal(r.resultados.find(s=>s.chave==='gcsp')?.valor,13);}
+ const nt=executarFormula(c,{...e,pupilas:'nt'});assert.ok(nt.ok);if(nt.ok){assert.equal(nt.resultados.find(s=>s.chave==='gcs')?.valor,15);assert.equal(nt.resultados.find(s=>s.chave==='gcsp'),undefined);assert.ok(nt.avisos?.length);}
+ const nt2=executarFormula(c,{...e,ocular:'nt'});assert.ok(nt2.ok);if(nt2.ok)assert.equal(nt2.resultados.find(s=>s.chave==='gcs'),undefined);
+ }
+ const [i]=planejarMigracaoModelos([registro('push','guiado_push')]);assert.equal(i.acao,'criar',i.motivo);const c=i.definicao!.configuracaoFormula!;
+ const r=executarFormula(c,{comprimento:'5',largura:'5',exsudato:'p3',tecido:'p4'});assert.ok(r.ok);if(r.ok)assert.equal(r.resultados.find(s=>s.chave==='push_total')?.valor,17);
+ const zero=executarFormula(c,{comprimento:'0',largura:'0',exsudato:'p0',tecido:'p0'});assert.ok(zero.ok);if(zero.ok)assert.equal(zero.resultados.find(s=>s.chave==='push_total')?.valor,0);
+ assert.equal(executarFormula(c,{comprimento:'0',largura:'1',exsudato:'p0',tecido:'p0'}).ok,false);
 });

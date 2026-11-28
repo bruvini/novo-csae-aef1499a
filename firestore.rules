@@ -631,8 +631,8 @@ service cloud.firestore {
     function validModeloInstrumento(tipo, modelo, data) {
       return 'configuracaoGuiada' in data
         ? modelo == data.configuracaoGuiada.metodo
-        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald']
-        ? (tipo == 'questionario_pontuado' && modelo in ['guiado_evn_dor','guiado_faces_dor'])
+        : modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_mowlem','guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_kramer','guiado_ldl_friedewald','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push']
+        ? (tipo == 'questionario_pontuado' && modelo in ['guiado_evn_dor','guiado_faces_dor','guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push'])
           || (tipo == 'classificador_criterios' && modelo in ['guiado_mowlem','guiado_kramer'])
           || (tipo == 'formula_numerica' && modelo in ['guiado_scq','guiado_cockcroft_gault','guiado_ckd_epi_2021','guiado_itb','guiado_ldl_friedewald'])
         : tipo == 'curva_percentil'
@@ -706,7 +706,7 @@ service cloud.firestore {
       return k.hasAny(['configuracaoGuiada'])
         ? configs.size() == 1 && d.perguntas.size() == 0 && d.faixas.size() == 0 && validConfiguracaoGuiada(d.configuracaoGuiada,tipo,d.modeloOrigemId)
         : tipo == 'questionario_pontuado'
-        ? configs.size() == 0 && d.perguntas.size() > 0
+        ? ((configs.size() == 0 && d.perguntas.size() > 0) || (configs.size() == 1 && d.modeloOrigemId in ['guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push'] && d.perguntas.size() == 0 && d.faixas.size() == 0 && validConfiguracaoFormula(d.configuracaoFormula)))
         : d.perguntas.size() == 0 && d.faixas.size() == 0 && configs.size() == 1 &&
           (tipo == 'formula_numerica' ? validConfiguracaoFormula(d.configuracaoFormula)
           : tipo == 'classificador_criterios' ? validConfiguracaoClassificador(d.configuracaoClassificador)
@@ -769,7 +769,7 @@ service cloud.firestore {
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
         && (!('configuracaoGuiada' in data) || !(data.configuracaoGuiada.metodo in ['guiado_hearts_externo','guiado_prevent_externo','guiado_ldl_friedewald']) || data.configuracaoGuiada.versaoEsquema == 2)
-        && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia','curva_percentil'] || data.faixas.size() > 0 || 'configuracaoGuiada' in data)
+        && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia','curva_percentil'] || data.faixas.size() > 0 || 'configuracaoGuiada' in data || ('configuracaoFormula' in data && data.modeloOrigemId in ['guiado_glasgow_adulto','guiado_glasgow_pediatrico','guiado_push']))
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;
     }
