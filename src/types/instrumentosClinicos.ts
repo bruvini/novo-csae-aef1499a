@@ -3,7 +3,8 @@ import type { ConfiguracaoFormulaClinica } from '@/domain/instrumentosClinicos/m
 
 import type { ConfiguracaoClassificador } from '@/domain/instrumentosClinicos/classificador';
 import type { ConfiguracaoTabela } from '@/domain/instrumentosClinicos/tabelaReferencia';
-export type TipoInstrumentoClinico = 'questionario_pontuado' | 'formula_numerica' | 'classificador_criterios' | 'tabela_referencia';
+import type { ConfiguracaoCurva } from '@/domain/instrumentosClinicos/curvasOMS';
+export type TipoInstrumentoClinico = 'questionario_pontuado' | 'formula_numerica' | 'classificador_criterios' | 'tabela_referencia' | 'curva_percentil';
 export type StatusInstrumento = 'rascunho' | 'publicado' | 'arquivado';
 export type TipoFonte = 'protocolo' | 'diretriz' | 'associacao' | 'artigo' | 'site_institucional' | 'outro';
 export type SinalizacaoFaixa = 'sem_alerta' | 'atencao';
@@ -46,6 +47,7 @@ export interface InstrumentoDefinicao {
   configuracaoFormula?: ConfiguracaoFormulaClinica;
   configuracaoClassificador?: ConfiguracaoClassificador;
   configuracaoTabela?: ConfiguracaoTabela;
+  configuracaoCurva?: ConfiguracaoCurva;
   protocoloIds: string[];
   fontes: FonteCientifica[];
   perguntas: PerguntaInstrumento[];

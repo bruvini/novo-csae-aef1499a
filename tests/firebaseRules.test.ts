@@ -1318,3 +1318,21 @@ test('tabela de referência: cadastro, edição, publicação e imutabilidade',a
  await assertFails(updateDoc(ref,{'configuracaoTabela.semCorrespondencia':'Adulterado',atualizadoEm:serverTimestamp()}));
  await assertFails(deleteDoc(ref));
 });
+
+test('curvas OMS: fonte fixa, gestor, edição e imutabilidade',async()=>{
+ await seedProfile('gestor-curva','Liberado',{gestorConteudos:true,paginasPermitidas:['GestaoConteudos']});
+ await seedProfile('outro-curva','Liberado',{paginasPermitidas:['ProcessoEnfermagem']});
+ const gestor=environment.authenticatedContext('gestor-curva').firestore(),outro=environment.authenticatedContext('outro-curva').firestore();
+ const id='modelo_curva_oms_peso_idade',ref=doc(gestor,'instrumentosClinicos',id);
+ const c={versaoEsquema:1,referencia:'oms2006_anthro_b776d8a',indicador:'peso_idade',nhbIds:[]};
+ const dados={titulo:'Curva teste',sigla:'',descricao:'Teste',instrucoes:'',tipoMotor:'curva_percentil',modeloOrigemId:'curva_oms_peso_idade',configuracaoCurva:c,protocoloIds:['p'],fontes:[{id:'f',tipo:'protocolo',titulo:'Teste',url:'',anoOuVersao:'',observacoes:''}],perguntas:[],faixas:[],ultimaRevisaoCientifica:'',proximaRevisaoCientifica:'',serieId:id,versao:1,origemVersaoId:'',estado:'rascunho',criadoEm:serverTimestamp(),atualizadoEm:serverTimestamp(),criadoPorUid:'gestor-curva',criadoPorNome:'Gestor',atualizadoPorUid:'gestor-curva',atualizadoPorNome:'Gestor'};
+ await assertFails(setDoc(doc(outro,'instrumentosClinicos',id),dados));
+ await assertFails(setDoc(ref,{...dados,configuracaoCurva:{...c,referencia:'inventada'}}));
+ await assertFails(setDoc(ref,{...dados,configuracaoCurva:{...c,indicador:'imc_idade'}}));
+ await assertSucceeds(setDoc(ref,dados));
+ await assertSucceeds(updateDoc(ref,{titulo:'Revisado',atualizadoEm:serverTimestamp()}));
+ await assertFails(getDoc(doc(outro,'instrumentosClinicos',id)));
+ await assertSucceeds(updateDoc(ref,{estado:'publicado',publicadoEm:serverTimestamp(),atualizadoEm:serverTimestamp()}));
+ await assertFails(updateDoc(ref,{'configuracaoCurva.indicador':'imc_idade',atualizadoEm:serverTimestamp()}));
+ await assertFails(deleteDoc(ref));
+});

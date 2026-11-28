@@ -15,6 +15,9 @@ import { modelosFormulaDisponiveis, montarModeloFormulaClinica, type IdModeloFor
 import EditorFormulaNumerica from './EditorFormulaNumerica';
 import EditorClassificador from './EditorClassificador';
 import EditorTabelaReferencia from './EditorTabelaReferencia';
+import EditorCurvaOMS from './EditorCurvaOMS';
+import {modelosCurvaDisponiveis,montarModeloCurva} from '@/domain/instrumentosClinicos/modelosCurvaOMS';
+import {nhbsCurva} from '@/domain/instrumentosClinicos/curvasOMS';
 import {definicaoTabelaVazia, modelosTabelaDisponiveis, montarModeloTabela, atualizarModeloTabela, type IdModeloTabela} from '@/domain/instrumentosClinicos/modelosTabelaReferencia';
 import {nhbsTabela} from '@/domain/instrumentosClinicos/tabelaReferencia';
 import { definicaoClassificadorVazio, modelosClassificadorDisponiveis, montarModeloClassificador, type IdModeloClassificador } from '@/domain/instrumentosClinicos/modelosClassificador';
@@ -41,6 +44,7 @@ function copiarDefinicao(reg: InstrumentoRegistro): InstrumentoDefinicao {
     ...(reg.configuracaoFormula ? {configuracaoFormula:structuredClone(reg.configuracaoFormula)} : {}),
     ...(reg.configuracaoClassificador ? {configuracaoClassificador:structuredClone(reg.configuracaoClassificador)} : {}),
     ...(reg.configuracaoTabela ? {configuracaoTabela:structuredClone(reg.configuracaoTabela)} : {}),
+    ...(reg.configuracaoCurva ? {configuracaoCurva:structuredClone(reg.configuracaoCurva)} : {}),
     protocoloIds: [...reg.protocoloIds], fontes: reg.fontes.map(f => ({ ...f })),
     perguntas: reg.perguntas.map(p => ({ ...p, alternativas: p.alternativas.map(a => ({ ...a })) })),
     faixas: reg.faixas.map(f => ({ ...f, nhbIds: [...f.nhbIds] })),
@@ -101,6 +105,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const modelosNumericos=useMemo(()=>modelosFormulaDisponiveis(registros),[registros]);
   const modelosCriterios=useMemo(()=>modelosClassificadorDisponiveis(registros),[registros]);
   const modelosTabelas=useMemo(()=>modelosTabelaDisponiveis(registros),[registros]);
+  const modelosCurvas=useMemo(()=>modelosCurvaDisponiveis(registros),[registros]);
   useEffect(() => {
     if (open) { setDados(edicao?copiarDefinicao(edicao):criarInstrumentoVazio());setBuscaNHB(''); }
   },[open,edicao]);
@@ -111,7 +116,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
   const atualizarFaixa=(i:number,patch:Partial<FaixaInterpretacao>)=>atualizar('faixas',dados.faixas.map((f,j)=>i===j?{...f,...patch}:f));
   const nhbsFiltradas=useMemo(()=>nhbs.filter(n=>normalizar(n.tituloSubconjunto).includes(normalizar(buscaNHB))),[nhbs,buscaNHB]);
   async function salvar(publicar=false) {
-    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId))) {
+    if (!edicao && dados.modeloOrigemId && !(modelosNumericos.some(m=>m.id===dados.modeloOrigemId) || disponiveis.some(m=>m.id===dados.modeloOrigemId) || modelosCriterios.some(m=>m.id===dados.modeloOrigemId) || modelosTabelas.some(m=>m.id===dados.modeloOrigemId) || modelosCurvas.some(m=>m.id===dados.modeloOrigemId))) {
       toast({title:'Instrumento já cadastrado',description:'Reabra o cadastro existente para revisá-lo.',variant:'destructive'});return;
     }
     const erros=validarInstrumento(dados,publicar);
@@ -121,7 +126,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
     // Somente protocolos e NHBs já cadastrados no Portal são aceitos.
     if (dados.protocoloIds.some(id=>!protocolos.some(p=>p.id===id)) ||
         dados.faixas.some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) ||
-        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id)) || nhbsTabela(dados.configuracaoTabela).some(id=>!nhbs.some(n=>n.id===id))) {
+        (dados.configuracaoFormula?.interpretacoes??[]).some(f=>f.nhbIds.some(id=>!nhbs.some(n=>n.id===id))) || nhbsClassificador(dados.configuracaoClassificador).some(id=>!nhbs.some(n=>n.id===id)) || nhbsTabela(dados.configuracaoTabela).some(id=>!nhbs.some(n=>n.id===id)) || nhbsCurva(dados.configuracaoCurva).some(id=>!nhbs.some(n=>n.id===id))) {
       toast({title:'Vínculo não localizado',description:'Recarregue os protocolos e NHBs antes de salvar.',variant:'destructive'});return;
     }
     setOcupado(true);
@@ -207,6 +212,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
             <Button type="button" size="sm" variant="outline" onClick={()=>setDados(definicaoTabelaVazia())}>Nova tabela em branco</Button>
             {dados.tipoMotor==='tabela_referencia'&&dados.modeloOrigemId&&<p className="text-xs">Modelo selecionado: {dados.titulo}. Confira a população, limites e fontes.</p>}
           </section>}
+          {!edicao&&<section className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 space-y-3"><div className="flex justify-between flex-wrap gap-2"><p className="font-semibold text-sm">Curvas, percentis e escores-z</p><Badge variant="secondary">{modelosCurvas.length} modelo(s) por cadastrar</Badge></div><p className="text-xs text-muted-foreground">OMS 2006 · população menor de 5 anos (PC até 2 anos incompletos). Bases oficiais congeladas, sem editar parâmetros normativos. Selecione um indicador.</p>{modelosCurvas.length>0?<Select value={modelosCurvas.some(m=>m.id===dados.modeloOrigemId)?dados.modeloOrigemId:''} onValueChange={id=>setDados(montarModeloCurva(id,protocolos))}><SelectTrigger aria-label="Escolher curva OMS"><SelectValue placeholder="Selecionar curva"/></SelectTrigger><SelectContent>{modelosCurvas.map(m=><SelectItem value={m.id} key={m.id}>{m.titulo}</SelectItem>)}</SelectContent></Select>:<p className="text-sm">Todos os modelos OMS iniciais estão cadastrados.</p>}</section>}
           <section className="space-y-3">
             <h3 className="font-semibold border-b pb-2">1. Identificação</h3>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
@@ -325,7 +331,7 @@ export default function FormularioInstrumento({ open, onOpenChange, edicao, regi
               modelo={dados.modeloOrigemId}
               nhbs={nhbs}
               onChange={configuracaoFormula=>atualizar('configuracaoFormula',configuracaoFormula)}/>
-            :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:dados.configuracaoTabela?<EditorTabelaReferencia config={dados.configuracaoTabela} onChange={v=>atualizar('configuracaoTabela',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}
+            :dados.configuracaoClassificador?<EditorClassificador config={dados.configuracaoClassificador} onChange={v=>atualizar('configuracaoClassificador',v)} nhbs={nhbs}/>:dados.configuracaoTabela?<EditorTabelaReferencia config={dados.configuracaoTabela} onChange={v=>atualizar('configuracaoTabela',v)} nhbs={nhbs}/>:dados.configuracaoCurva?<EditorCurvaOMS config={dados.configuracaoCurva} onChange={v=>atualizar('configuracaoCurva',v)} nhbs={nhbs}/>:<p className="text-sm text-red-600">Configuração do motor ausente.</p>}
 
           </div>
         </div>

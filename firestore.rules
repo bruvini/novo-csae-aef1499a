@@ -629,7 +629,9 @@ service cloud.firestore {
     }
     // O mesmo conjunto de modelos permitido, com seleção exclusiva por motor.
     function validModeloInstrumento(tipo, modelo, data) {
-      return tipo == 'tabela_referencia'
+      return tipo == 'curva_percentil'
+        ? modelo in ['curva_oms_peso_idade','curva_oms_estatura_idade','curva_oms_imc_idade','curva_oms_pc_idade','curva_oms_peso_comprimento_altura'] && modelo == 'curva_oms_' + data.configuracaoCurva.indicador
+        : tipo == 'tabela_referencia'
         ? modelo in ['tabela_fr_pediatrica','tabela_fc_pediatrica','tabela_anemia_infantil','tabela_glicemia_capilar']
         : tipo == 'classificador_criterios'
           ? modelo in ['criterios_desidratacao_infantil','criterios_pe_diabetico','criterios_diarreia_duracao','criterios_dengue_alertas']
@@ -666,6 +668,22 @@ service cloud.firestore {
         && boundedString(c.semCorrespondencia,1500) && c.semCorrespondencia.size() > 0
         && (!('idadeAutomatica' in c) || (c.idadeAutomatica is map && c.idadeAutomatica.keys().hasOnly(['dimensao','faixas']) && boundedString(c.idadeAutomatica.dimensao,50) && c.idadeAutomatica.faixas is list && c.idadeAutomatica.faixas.size() > 0 && c.idadeAutomatica.faixas.size() <= 30));
     }
+    function validConfiguracaoCurva(c) {
+      return c is map && c.keys().hasOnly(['versaoEsquema','referencia','indicador','nhbIds'])
+        && c.versaoEsquema == 1 && c.referencia == 'oms2006_anthro_b776d8a'
+        && c.indicador in ['peso_idade','estatura_idade','imc_idade','pc_idade','peso_comprimento_altura']
+        && c.nhbIds is list && c.nhbIds.size() <= 30;
+    }
+    function validMotorInstrumento(tipo,k,d) {
+      let configs = k.toSet().intersection(['configuracaoFormula','configuracaoClassificador','configuracaoTabela','configuracaoCurva'].toSet());
+      return tipo == 'questionario_pontuado'
+        ? configs.size() == 0 && d.perguntas.size() > 0
+        : d.perguntas.size() == 0 && d.faixas.size() == 0 && configs.size() == 1 &&
+          (tipo == 'formula_numerica' ? validConfiguracaoFormula(d.configuracaoFormula)
+          : tipo == 'classificador_criterios' ? validConfiguracaoClassificador(d.configuracaoClassificador)
+          : tipo == 'tabela_referencia' ? validConfiguracaoTabela(d.configuracaoTabela)
+          : tipo == 'curva_percentil' && validConfiguracaoCurva(d.configuracaoCurva));
+    }
     function validInstrumentoClinico(data) {
       let k = data.keys();
       let tipo = data.tipoMotor;
@@ -682,7 +700,7 @@ service cloud.firestore {
           'fontes', 'perguntas', 'faixas', 'ultimaRevisaoCientifica',
           'proximaRevisaoCientifica', 'serieId', 'versao', 'origemVersaoId', 'estado',
           'criadoEm', 'atualizadoEm', 'publicadoEm', 'criadoPorUid', 'criadoPorNome',
-          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela',
+          'atualizadoPorUid', 'atualizadoPorNome', 'modeloOrigemId', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela', 'configuracaoCurva',
           'arquivadoEm', 'arquivadoPorUid', 'arquivadoPorNome',
           'restauradoEm', 'restauradoPorUid', 'restauradoPorNome'
         ])
@@ -690,26 +708,12 @@ service cloud.firestore {
         && boundedString(data.sigla, 35)
         && boundedString(data.descricao, 1500) && data.descricao.size() > 0
         && boundedString(data.instrucoes, 2500)
-        && tipo in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios','tabela_referencia']
+        && tipo in ['questionario_pontuado', 'formula_numerica', 'classificador_criterios','tabela_referencia','curva_percentil']
         && data.protocoloIds is list && data.protocoloIds.size() <= 20
         && data.fontes is list && data.fontes.size() <= 20
         && data.perguntas is list && data.perguntas.size() <= 50
         && data.faixas is list && data.faixas.size() <= 20
-        && (
-          (tipo == 'questionario_pontuado'
-            && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data) && !('configuracaoTabela' in data)
-            && data.perguntas.size() > 0)
-          || (tipo == 'formula_numerica'
-            && 'configuracaoFormula' in data && !('configuracaoClassificador' in data) && !('configuracaoTabela' in data)
-            && validConfiguracaoFormula(data.configuracaoFormula)
-            && data.perguntas.size() == 0 && data.faixas.size() == 0)
-          || (tipo == 'classificador_criterios' && !('configuracaoFormula' in data) && !('configuracaoTabela' in data)
-            && 'configuracaoClassificador' in data && validConfiguracaoClassificador(data.configuracaoClassificador)
-            && data.perguntas.size() == 0 && data.faixas.size() == 0)
-          || (tipo == 'tabela_referencia' && !('configuracaoFormula' in data) && !('configuracaoClassificador' in data)
-            && 'configuracaoTabela' in data && validConfiguracaoTabela(data.configuracaoTabela)
-            && data.perguntas.size() == 0 && data.faixas.size() == 0)
-        )
+        && validMotorInstrumento(tipo,k,data)
         && (!('modeloOrigemId' in data) || validModeloInstrumento(tipo,data.modeloOrigemId,data))
         && boundedString(data.ultimaRevisaoCientifica, 10)
         && boundedString(data.proximaRevisaoCientifica, 10)
@@ -734,7 +738,7 @@ service cloud.firestore {
       return data.estado == 'publicado'
         && data.protocoloIds.size() > 0
         && data.fontes.size() > 0
-        && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia'] || data.faixas.size() > 0)
+        && (data.tipoMotor in ['formula_numerica','classificador_criterios','tabela_referencia','curva_percentil'] || data.faixas.size() > 0)
         && 'publicadoEm' in data
         && data.publicadoEm is timestamp;
     }
@@ -774,7 +778,7 @@ service cloud.firestore {
             && !('publicadoEm' in request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'titulo', 'sigla', 'descricao', 'instrucoes', 'tipoMotor',
-              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela',
+              'protocoloIds', 'fontes', 'perguntas', 'faixas', 'configuracaoFormula', 'configuracaoClassificador', 'configuracaoTabela', 'configuracaoCurva',
               'ultimaRevisaoCientifica', 'proximaRevisaoCientifica',
               'atualizadoEm', 'atualizadoPorUid', 'atualizadoPorNome'
             ])
